@@ -226,10 +226,14 @@ class TransactionRepository:
         customer_id,
         transaction_time,
         window_minutes=5,
+        consistent_read=False,
     ):
         """
         Retrieve all transactions for a customer within the preceding
         time window, ordered chronologically.
+
+        ``consistent_read=True`` requests a strongly consistent query,
+        so transactions committed by a concurrent request are visible.
 
         DynamoDB Query responses are limited to 1 MB per page.
         LastEvaluatedKey is followed until the complete result set
@@ -263,6 +267,9 @@ class TransactionRepository:
             },
             "ScanIndexForward": True,
         }
+
+        if consistent_read:
+            query_kwargs["ConsistentRead"] = True
 
         transactions = []
         exclusive_start_key = None

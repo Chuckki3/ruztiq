@@ -786,3 +786,30 @@ def test_insert_transaction_uses_shared_item_builder(
         Item=expected_item
     )
     assert result == "txn-001"
+
+
+
+def test_get_recent_transactions_supports_strongly_consistent_query():
+    from unittest.mock import MagicMock
+
+    from src.repositories.transaction_repository import TransactionRepository
+
+    repository = TransactionRepository.__new__(TransactionRepository)
+    repository.table = MagicMock()
+    repository.table.query.return_value = {"Items": []}
+
+    repository.get_recent_transactions(
+        customer_id=1001,
+        transaction_time=datetime(2026, 12, 7, 12, 0, tzinfo=UTC),
+        window_minutes=5,
+        consistent_read=True,
+    )
+    assert repository.table.query.call_args.kwargs["ConsistentRead"] is True
+
+    repository.table.query.reset_mock()
+    repository.get_recent_transactions(
+        customer_id=1001,
+        transaction_time=datetime(2026, 12, 7, 12, 0, tzinfo=UTC),
+        window_minutes=5,
+    )
+    assert "ConsistentRead" not in repository.table.query.call_args.kwargs

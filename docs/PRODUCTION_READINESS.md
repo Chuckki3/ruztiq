@@ -8,7 +8,7 @@ so the history of this file is the history of the work.
 live transactions, and its decisions are compared with confirmed outcomes
 before any decision is enforced.
 
-**Last updated:** 2026-12-07, PR `chore/redact-aws-identifiers` (candidate promoted to `main`)
+**Last updated:** 2026-12-07, PR `fix/rescore-on-profile-conflict`
 
 ## Summary
 
@@ -17,7 +17,7 @@ before any decision is enforced.
 | Core scoring logic | Working, tested |
 | Request validation | Mostly done; gaps listed in B4 |
 | Atomic persistence | ✅ Fixed (PR #1). Previously failed on every write against real DynamoDB |
-| Concurrency safety | **Open**: velocity rule can be bypassed by bursts (B2) |
+| Concurrency safety | 🔧 Rescoring fixed (B2); out-of-order timestamps still open (B8) |
 | Deployability (staging) | Not started |
 | Client onboarding (auth, docs) | Not started |
 | Operations (alerts, recovery) | Partial |
@@ -30,12 +30,13 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | ID | Item | Status | Evidence / PR |
 |---|---|---|---|
 | B1 | Atomic write double-serialised every attribute, so DynamoDB rejected all new transactions | ✅ | PR #1: 7 emulated-DynamoDB tests fail on the old code and pass on the fix |
-| B2 | Concurrent requests for one customer are scored on stale history; on a version conflict the stale decision is kept. In a simulated burst of 8, all 8 were approved | ⛔ | Needs the decision changed to "reload and rescore" (`docs/DECISIONS.md` §6) |
+| B2 | Concurrent requests for one customer were scored on stale history, and on a version conflict the stale decision was kept. In a simulated burst of 8, all 8 were approved | ✅ | `fix/rescore-on-profile-conflict`: conflicts reload and rescore; history reads are strongly consistent. Burst test: before, all 8 saw 0 prior transactions; after, they see 0–7 and the last 3 go to REVIEW |
 | B3 | Declined transactions are learned into the customer profile, so a fraudster's device, IP and location become "known" | ⛔ | Pipeline learns unconditionally |
 | B4 | Validation gaps: future timestamps accepted (e.g. 2099); no length limit on `location`; `transaction_reference` accepts spaces and newlines | ⛔ | Reproduced with `ValidationService` |
 | B5 | Synthetic batch path reachable from the production handler, and it crashes (`generate_transaction` not imported) | ⛔ | `request_router.py`, `pipeline_service.py` |
 | B6 | Table and secret names hardcoded, so a staging stack cannot run alongside production | ⛔ | `infrastructure/template.yaml` |
 | B7 | Legacy unconditional `CustomerProfileRepository.save()` can bypass version protection | ⛔ | Flagged in the Codex handoff |
+| B8 | Velocity counts only transactions dated at or before the one being scored. In a burst, a later-dated request that commits first is never counted by either request | ⛔ | Strict `xfail` test `test_concurrent_burst_with_out_of_order_timestamps_trips_velocity`. Fix needs a scoring-rule decision (count both sides of the window, or use server time) |
 
 ## Pilot readiness (after blockers)
 
@@ -66,7 +67,8 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | Emulated-DynamoDB write | Failed: `TransactionCanceledException [TypeError x3]` |
 | 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | OpenAPI validation, `cfn-lint`, `bash -n deploy.sh` | Passed |
 | 2026-12-07 | `fix/atomic-write-serialization` (PR #1) | `pytest`, GitHub CI | 329 passed; CI passed |
-| 2026-12-07 | `chore/redact-aws-identifiers` | `pytest`, OpenAPI, `cfn-lint`, `bash -n deploy.sh` | 329 passed; all OK |
+| 2026-12-07 | `chore/redact-aws-identifiers` (PR #2) | `pytest`, OpenAPI, `cfn-lint`, `bash -n deploy.sh`, GitHub CI | 329 passed; all OK |
+| 2026-12-07 | `fix/rescore-on-profile-conflict` | `pytest`, GitHub CI | 331 passed, 1 expected failure (B8); see the PR |
 
 `sam build` has not been run in this environment (SAM CLI not installed).
 Nothing in this tracker has been deployed to AWS.

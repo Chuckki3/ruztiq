@@ -44,7 +44,7 @@ The pipeline reads the profile without creating one as a side effect, scores the
 
 New profiles use in-memory version 0 and are stored at version 1. Legacy profiles without a version are conditionally migrated to version 1. Existing version N profiles are updated conditionally to N+1.
 
-A profile-version conflict triggers a strongly consistent reload and reapplies learning without rescoring. A duplicate-result conflict triggers a strongly consistent read of the winning result. Retries are bounded to four attempts.
+A profile-version conflict triggers a strongly consistent reload of the profile and velocity history, then the transaction is rescored and learning is reapplied. (Changed 2026-12-07: previously the stale decision was kept, which let concurrent bursts bypass the velocity rule.) A duplicate-result conflict triggers a strongly consistent read of the winning result. Retries are bounded to four attempts.
 
 ## Historical verification
 

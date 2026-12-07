@@ -251,6 +251,7 @@ def test_pipeline_processes_transaction_in_correct_order(monkeypatch):
         customer_id=transaction.customer_id,
         transaction_time=transaction.transaction_time,
         window_minutes=pipeline.velocity_engine.window_minutes,
+        consistent_read=True,
     )
     pipeline.velocity_engine.score.assert_called_once_with(
         transaction_time=transaction.transaction_time,
@@ -528,7 +529,7 @@ def test_missing_profile_is_read_without_creation_and_initialized_for_transactio
     repository.persist_transaction_atomically.assert_called_once()
 
 
-def test_profile_version_conflict_reloads_and_reapplies_learning_without_rescoring(
+def test_profile_version_conflict_reloads_state_and_rescores(
     monkeypatch,
 ):
     from unittest.mock import MagicMock
@@ -601,27 +602,50 @@ def test_profile_version_conflict_reloads_and_reapplies_learning_without_rescori
     second_pipeline.fraud_state_service.get_existing_customer_profile.side_effect = (
         load_second_customer_profile
     )
-    fraud_result = make_fraud_result("TX-SECOND", score=47)
-    decision = make_decision(47)
-    second_pipeline.fraud_engine.evaluate = MagicMock(return_value=fraud_result)
-    second_pipeline.determine_decision = MagicMock(return_value=decision)
+    # The first evaluation sees stale state; the second sees the
+    # committed TX-FIRST and therefore scores differently.
+    stale_result = make_fraud_result("TX-SECOND", score=47)
+    stale_decision = make_decision(47)
+    fresh_result = make_fraud_result("TX-SECOND", score=63)
+    fresh_decision = make_decision(63)
+    second_pipeline.fraud_engine.evaluate = MagicMock(
+        side_effect=[stale_result, fresh_result]
+    )
+    second_pipeline.determine_decision = MagicMock(
+        side_effect=[stale_decision, fresh_decision]
+    )
 
     result = second_pipeline.process_existing_transaction(second_transaction)
 
     assert len(repository.attempts) == 3
-    assert all(attempt[0] is fraud_result for attempt in repository.attempts[1:])
-    assert all(attempt[1] is decision for attempt in repository.attempts[1:])
+    # The stale attempt carried the stale decision and was rejected ...
+    assert repository.attempts[1][0] is stale_result
     assert repository.attempts[1][2].version == 5
+    # ... and the committed attempt carries the rescored decision.
+    assert repository.attempts[2][0] is fresh_result
+    assert repository.attempts[2][1] == fresh_decision
     assert repository.attempts[2][2].version == 6
-    assert second_pipeline.fraud_state_service.get_existing_customer_profile.call_count == 2
-    assert second_pipeline.fraud_state_service.get_existing_customer_profile.call_args_list[
-        1
-    ].kwargs == {"consistent_read": True}
-    assert second_pipeline.fraud_state_service.learn_from_profile.call_count == 2
-    assert second_pipeline.fraud_engine.evaluate.call_count == 1
-    assert second_pipeline.determine_decision.call_count == 1
-    assert result["fraud_result"] is fraud_result
-    assert result["decision"] == decision
+    assert repository.results["TX-SECOND"]["fraud_result"] is fresh_result
+
+    state = second_pipeline.fraud_state_service
+    assert state.get_existing_customer_profile.call_count == 2
+    assert all(
+        call.kwargs == {"consistent_read": True}
+        for call in state.get_existing_customer_profile.call_args_list
+    )
+    assert state.get_recent_transactions.call_count == 2
+    assert all(
+        call.kwargs["consistent_read"] is True
+        for call in state.get_recent_transactions.call_args_list
+    )
+    # The rescore evaluated the profile reloaded after TX-FIRST committed.
+    rescored_profile = second_pipeline.fraud_engine.evaluate.call_args_list[1].args[1]
+    assert rescored_profile.version == 6
+    assert state.learn_from_profile.call_count == 2
+    assert second_pipeline.fraud_engine.evaluate.call_count == 2
+    assert second_pipeline.determine_decision.call_count == 2
+    assert result["fraud_result"] is fresh_result
+    assert result["decision"] == fresh_decision
     assert repository.profile.version == 7
     assert repository.profile.total_transactions == 4
     assert repository.profile.total_amount == 425.0
@@ -695,8 +719,9 @@ def test_profile_version_conflicts_exhaust_after_four_total_attempts(
 
     assert repository.persist_transaction_atomically.call_count == 4
     assert pipeline.fraud_state_service.get_existing_customer_profile.call_count == 4
-    assert pipeline.fraud_engine.evaluate.call_count == 1
-    assert pipeline.determine_decision.call_count == 1
+    assert pipeline.fraud_state_service.get_recent_transactions.call_count == 4
+    assert pipeline.fraud_engine.evaluate.call_count == 4
+    assert pipeline.determine_decision.call_count == 4
     pipeline.fraud_state_service.learn_from_transaction.assert_not_called()
     pipeline.fraud_state_service.persist_transaction.assert_not_called()
     published = metric_publisher.call_args.args[0]
@@ -757,9 +782,9 @@ def test_persistence_workflow_metrics_capture_retry_context_and_success(
 
     assert result["fraud_result"].risk_score == 51
     assert result["decision"]["risk_score"] == 51
-    pipeline.fraud_engine.evaluate.assert_called_once()
-    pipeline.determine_decision.assert_called_once()
-    pipeline.velocity_engine.score.assert_called_once()
+    assert pipeline.fraud_engine.evaluate.call_count == 2
+    assert pipeline.determine_decision.call_count == 2
+    assert pipeline.velocity_engine.score.call_count == 2
     assert pipeline.fraud_state_service.learn_from_profile.call_count == 2
     context.get_remaining_time_in_millis.assert_called_once_with()
 
