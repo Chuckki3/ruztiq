@@ -252,6 +252,7 @@ def test_pipeline_processes_transaction_in_correct_order(monkeypatch):
         transaction_time=transaction.transaction_time,
         window_minutes=pipeline.velocity_engine.window_minutes,
         consistent_read=True,
+        window_after_minutes=pipeline.velocity_engine.window_minutes,
     )
     pipeline.velocity_engine.score.assert_called_once_with(
         transaction_time=transaction.transaction_time,

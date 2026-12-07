@@ -214,15 +214,15 @@ The decision policy is an application rule, not a guarantee that a downstream ba
 
 ## 9. Transaction velocity
 
-The current velocity engine uses a five-minute window and a threshold of five historical transactions. It counts history records whose timestamps fall within the inclusive interval from the target transaction time minus five minutes through the target transaction time.
+The current velocity engine uses a five-minute window and a threshold of five other transactions. It finds the largest number of the customer's other transactions that fall inside any single five-minute window containing the target transaction. The window may extend before or after the target time, so concurrent requests count each other whichever is processed first. With ordinary sequential traffic, where nothing is dated after the target, this equals the count over the five minutes ending at the target time. History is read with a strongly consistent query covering five minutes on each side of the target time.
 
-A violation occurs when the number of qualifying history records is greater than or equal to five. The violation adds 25 points to the fraud score and can force the operational decision to `REVIEW` unless a higher-priority decline rule applies.
+A violation occurs when that count is greater than or equal to five. The violation adds 25 points to the fraud score and can force the operational decision to `REVIEW` unless a higher-priority decline rule applies.
 
 This describes the configured engine. Actual history availability depends on the persisted transaction data returned by the state service.
 
 ### Transaction-history pagination
 
-The transaction-history query follows every DynamoDB query page for the requested five-minute window. This retrieves more complete history than the previous one-page behavior and can change velocity scoring when additional matching records are on later pages. The query is bounded by customer and time but has no explicit item-count cap. Large result sets can increase DynamoDB read consumption, latency, and memory use; workload impact has not been measured. Any future item cap or partial-pagination behavior must be reviewed for its effect on fraud decisions.
+The transaction-history query follows every DynamoDB query page for the requested window. This retrieves more complete history than the previous one-page behavior and can change velocity scoring when additional matching records are on later pages. The query is bounded by customer and time but has no explicit item-count cap. Large result sets can increase DynamoDB read consumption, latency, and memory use; workload impact has not been measured. Any future item cap or partial-pagination behavior must be reviewed for its effect on fraud decisions.
 
 ## 10. Idempotency and duplicate references
 

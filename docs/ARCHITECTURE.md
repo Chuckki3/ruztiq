@@ -44,7 +44,7 @@ The documented decision rules are:
 - Score of 40 or higher: REVIEW.
 - Otherwise: APPROVE.
 
-The documented velocity rule uses a five-minute window, a threshold of five, and a 25-point score increase.
+The documented velocity rule uses a five-minute window, a threshold of five, and a 25-point score increase. The count is the largest number of other transactions in any five-minute window containing the transaction, before or after it, so the result does not depend on which concurrent request commits first.
 
 These values are handoff context, not permission to change scoring. Verify the current implementation and tests before modifying behavior.
 

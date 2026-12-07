@@ -1,3 +1,4 @@
+from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime, timedelta
 
 
@@ -37,34 +38,60 @@ class VelocityEngine:
         transaction_history,
     ):
         """
-        Count transactions occurring inside the configured
-        velocity window ending at transaction_time.
+        Return the largest number of other transactions that fall in
+        a single ``window_minutes`` window containing transaction_time.
+
+        Windows may extend before or after transaction_time, so the
+        count does not depend on the order in which concurrent
+        requests are processed. A burst is counted the same way
+        whichever request in it happens to commit first.
+
+        When no history is dated after transaction_time (ordinary,
+        sequential traffic), the largest window is the one ending at
+        transaction_time, so the result equals the classic
+        "transactions in the preceding window" count.
 
         transaction_history should contain Transaction objects.
         """
         if not transaction_history:
             return 0
 
-        window_start = (
-            transaction_time
-            - timedelta(minutes=self.window_minutes)
+        anchor = self._as_utc(transaction_time)
+        window = timedelta(minutes=self.window_minutes)
+
+        times = sorted(
+            moment
+            for moment in (
+                self._as_utc(transaction.transaction_time)
+                for transaction in transaction_history
+            )
+            if anchor - window <= moment <= anchor + window
         )
 
-        count = 0
+        if not times:
+            return 0
 
-        for transaction in transaction_history:
-            transaction_time_value = (
-                transaction.transaction_time
-            )
+        # A window [start, start + window] contains the anchor when
+        # anchor - window <= start <= anchor. Sliding it, the count
+        # only changes at transaction times, so the maximum is found
+        # at the bounds or where the window starts on a transaction.
+        candidate_starts = {anchor - window, anchor}
+        candidate_starts.update(
+            moment for moment in times if moment <= anchor
+        )
 
-            if self._is_within_window(
-                transaction_time_value,
-                window_start,
-                transaction_time,
-            ):
-                count += 1
+        return max(
+            bisect_right(times, start + window)
+            - bisect_left(times, start)
+            for start in candidate_starts
+        )
 
-        return count
+    @staticmethod
+    def _as_utc(moment):
+        """Treat naive timestamps as UTC so mixed history compares safely."""
+        if moment.tzinfo is None:
+            return moment.replace(tzinfo=UTC)
+        return moment
 
     def is_velocity_violation(
         self,
@@ -127,43 +154,3 @@ class VelocityEngine:
             "is_violation": False,
             "reason": None,
         }
-
-    @staticmethod
-    def _is_within_window(
-        transaction_time,
-        window_start,
-        transaction_time_end,
-    ):
-        """
-        Safely compare timezone-aware and naive UTC timestamps.
-
-        This prevents datetime comparison errors while the system
-        uses both legacy naive UTC timestamps and timezone-aware
-        UTC timestamps.
-        """
-        if transaction_time.tzinfo is None:
-            transaction_time = (
-                transaction_time.replace(
-                    tzinfo=UTC
-                )
-            )
-
-        if window_start.tzinfo is None:
-            window_start = (
-                window_start.replace(
-                    tzinfo=UTC
-                )
-            )
-
-        if transaction_time_end.tzinfo is None:
-            transaction_time_end = (
-                transaction_time_end.replace(
-                    tzinfo=UTC
-                )
-            )
-
-        return (
-            window_start
-            <= transaction_time
-            <= transaction_time_end
-        )

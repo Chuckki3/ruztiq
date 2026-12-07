@@ -105,6 +105,7 @@ class FraudStateService:
         transaction_time,
         window_minutes,
         consistent_read=False,
+        window_after_minutes=0,
     ):
         """
         Retrieve historical transactions for velocity analysis.
@@ -119,6 +120,8 @@ class FraudStateService:
         }
         if consistent_read:
             kwargs["consistent_read"] = True
+        if window_after_minutes:
+            kwargs["window_after_minutes"] = window_after_minutes
         return self.transaction_repository.get_recent_transactions(**kwargs)
 
     # ==========================================================

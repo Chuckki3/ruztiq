@@ -8,7 +8,7 @@ so the history of this file is the history of the work.
 live transactions, and its decisions are compared with confirmed outcomes
 before any decision is enforced.
 
-**Last updated:** 2026-12-07, PR `fix/rescore-on-profile-conflict`
+**Last updated:** 2026-12-07, PR `fix/velocity-window-both-sides`
 
 ## Summary
 
@@ -17,7 +17,7 @@ before any decision is enforced.
 | Core scoring logic | Working, tested |
 | Request validation | Mostly done; gaps listed in B4 |
 | Atomic persistence | ✅ Fixed (PR #1). Previously failed on every write against real DynamoDB |
-| Concurrency safety | 🔧 Rescoring fixed (B2); out-of-order timestamps still open (B8) |
+| Concurrency safety | ✅ Conflicts rescore (B2); velocity counts bursts in any order (B8) |
 | Deployability (staging) | Not started |
 | Client onboarding (auth, docs) | Not started |
 | Operations (alerts, recovery) | Partial |
@@ -36,7 +36,7 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | B5 | Synthetic batch path reachable from the production handler, and it crashes (`generate_transaction` not imported) | ⛔ | `request_router.py`, `pipeline_service.py` |
 | B6 | Table and secret names hardcoded, so a staging stack cannot run alongside production | ⛔ | `infrastructure/template.yaml` |
 | B7 | Legacy unconditional `CustomerProfileRepository.save()` can bypass version protection | ⛔ | Flagged in the Codex handoff |
-| B8 | Velocity counts only transactions dated at or before the one being scored. In a burst, a later-dated request that commits first is never counted by either request | ⛔ | Strict `xfail` test `test_concurrent_burst_with_out_of_order_timestamps_trips_velocity`. Fix needs a scoring-rule decision (count both sides of the window, or use server time) |
+| B8 | Velocity counted only transactions dated at or before the one being scored, so in a burst a later-dated request that committed first was never counted by either request | ✅ | `fix/velocity-window-both-sides`: count the largest 5-minute window containing the transaction, before or after it. Out-of-order burst: before, all approved; after, each request counts every competitor committed before it, and the last 3 go to REVIEW. Sequential-traffic tests pass on both versions, so normal behaviour is unchanged |
 
 ## Pilot readiness (after blockers)
 
@@ -68,7 +68,8 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | OpenAPI validation, `cfn-lint`, `bash -n deploy.sh` | Passed |
 | 2026-12-07 | `fix/atomic-write-serialization` (PR #1) | `pytest`, GitHub CI | 329 passed; CI passed |
 | 2026-12-07 | `chore/redact-aws-identifiers` (PR #2) | `pytest`, OpenAPI, `cfn-lint`, `bash -n deploy.sh`, GitHub CI | 329 passed; all OK |
-| 2026-12-07 | `fix/rescore-on-profile-conflict` | `pytest`, GitHub CI | 331 passed, 1 expected failure (B8); see the PR |
+| 2026-12-07 | `fix/rescore-on-profile-conflict` (PR #3) | `pytest` | 331 passed, 1 expected failure (B8) |
+| 2026-12-07 | `fix/velocity-window-both-sides` | `pytest`, OpenAPI, `cfn-lint` | 337 passed, 0 expected failures |
 
 `sam build` has not been run in this environment (SAM CLI not installed).
 Nothing in this tracker has been deployed to AWS.

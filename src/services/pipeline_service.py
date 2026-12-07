@@ -424,6 +424,9 @@ class PipelineService:
                 transaction_time=transaction.transaction_time,
                 window_minutes=self.velocity_engine.window_minutes,
                 consistent_read=True,
+                # Include later-dated transactions too, so concurrent
+                # requests count each other whichever commits first.
+                window_after_minutes=self.velocity_engine.window_minutes,
             )
         )
 
