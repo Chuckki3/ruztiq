@@ -2,7 +2,6 @@ import logging
 import os
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from decimal import Decimal
 from time import perf_counter
 
 import boto3

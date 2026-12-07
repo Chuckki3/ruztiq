@@ -26,7 +26,9 @@ class RequestRouter:
 
     def handle(self, event, context=None):
         """
-        Route API Gateway requests or batch invocations.
+        Route an API Gateway request to the scoring pipeline.
+
+        Invocations without a request body are rejected with HTTP 400.
         """
 
         event = event or {}
@@ -189,17 +191,23 @@ class RequestRouter:
             }
 
         #
-        # Batch processing
+        # Anything other than an API Gateway request is rejected. The
+        # production handler must never generate or score synthetic
+        # transactions (previously a body-less event ran a batch of
+        # generated transactions against the live tables).
         #
-        batch_size = int(
-            event.get("batch_size", 100)
-        )
-
-        processed = self.pipeline.process_batch(
-            batch_size=batch_size
+        logger.warning(
+            "Rejected invocation without an API Gateway request body"
         )
 
         return {
-            "statusCode": 200,
-            "transactions_processed": processed,
+            "statusCode": 400,
+            "body": json.dumps(
+                {
+                    "error": (
+                        "Unsupported invocation: expected an API "
+                        "Gateway request with a JSON body"
+                    )
+                }
+            ),
         }

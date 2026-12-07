@@ -150,20 +150,3 @@ def test_learn_from_profile_keeps_only_latest_twenty_transactions():
         profile.recent_transactions[0]["transaction_reference"]
         == "OLD-1"
     )
-
-
-def test_learn_preserves_existing_retrieve_update_save_contract():
-    profile = make_profile()
-    transaction = make_transaction()
-    repository = MagicMock()
-    repository.get_or_create.return_value = profile
-
-    service = CustomerProfileService(repository=repository)
-
-    result = service.learn(transaction)
-
-    assert result is profile
-    repository.get_or_create.assert_called_once_with(1001)
-    repository.save.assert_called_once_with(profile)
-    assert profile.total_transactions == 1
-    assert profile.successful_transactions == 1

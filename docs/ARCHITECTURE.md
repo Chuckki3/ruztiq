@@ -52,5 +52,6 @@ These values are handoff context, not permission to change scoring. Verify the c
 
 - Keep IAM permissions scoped to the three existing DynamoDB tables.
 - Keep metrics outside the atomic persistence transaction; metric failures must not invalidate a committed transaction.
-- Treat the legacy unconditional customer-profile save path as a mixed-writer risk.
+- Customer profiles are written only by the atomic commit; the legacy unconditional save path was removed (DECISIONS §13).
+- Declined transactions are recorded but not learned into the profile (DECISIONS §12).
 - Preserve the compact architecture unless a demonstrated requirement justifies added services.

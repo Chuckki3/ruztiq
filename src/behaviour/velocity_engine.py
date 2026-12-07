@@ -1,5 +1,5 @@
 from bisect import bisect_left, bisect_right
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, timedelta
 
 
 class VelocityEngine:

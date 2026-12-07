@@ -8,17 +8,17 @@ so the history of this file is the history of the work.
 live transactions, and its decisions are compared with confirmed outcomes
 before any decision is enforced.
 
-**Last updated:** 2026-12-07, PR `fix/velocity-window-both-sides`
+**Last updated:** 2026-12-07, PR `fix/pilot-blockers-b3-b4-b5-b7`
 
 ## Summary
 
 | Stage | Status |
 |---|---|
 | Core scoring logic | Working, tested |
-| Request validation | Mostly done; gaps listed in B4 |
+| Request validation | ✅ Done; limits published in `openapi.yaml` and kept in step by tests |
 | Atomic persistence | ✅ Fixed (PR #1). Previously failed on every write against real DynamoDB |
 | Concurrency safety | ✅ Conflicts rescore (B2); velocity counts bursts in any order (B8) |
-| Deployability (staging) | Not started |
+| Deployability (staging) | ⛔ Next: B6 (parameterise table and secret names) |
 | Client onboarding (auth, docs) | Not started |
 | Operations (alerts, recovery) | Partial |
 | Shadow-mode pilot | Not started |
@@ -31,11 +31,11 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 |---|---|---|---|
 | B1 | Atomic write double-serialised every attribute, so DynamoDB rejected all new transactions | ✅ | PR #1: 7 emulated-DynamoDB tests fail on the old code and pass on the fix |
 | B2 | Concurrent requests for one customer were scored on stale history, and on a version conflict the stale decision was kept. In a simulated burst of 8, all 8 were approved | ✅ | `fix/rescore-on-profile-conflict`: conflicts reload and rescore; history reads are strongly consistent. Burst test: before, all 8 saw 0 prior transactions; after, they see 0–7 and the last 3 go to REVIEW |
-| B3 | Declined transactions are learned into the customer profile, so a fraudster's device, IP and location become "known" | ⛔ | Pipeline learns unconditionally |
-| B4 | Validation gaps: future timestamps accepted (e.g. 2099); no length limit on `location`; `transaction_reference` accepts spaces and newlines | ⛔ | Reproduced with `ValidationService` |
-| B5 | Synthetic batch path reachable from the production handler, and it crashes (`generate_transaction` not imported) | ⛔ | `request_router.py`, `pipeline_service.py` |
+| B3 | Declined transactions were learned into the customer profile, so a fraudster's device, IP and location became "known" | ✅ | `fix/pilot-blockers-b3-b4-b5-b7`: declines are recorded, profile behaviour unchanged (version still advances). A repeat fraud attempt is still flagged "New Device" / "New IP Address" |
+| B4 | Validation gaps: future timestamps accepted (e.g. 2099); no length limits; `transaction_reference` accepted spaces and newlines; zero/negative `customer_id` accepted | ✅ | Same PR: >5 min future rejected; length limits on every text field; reference restricted to `A-Z a-z 0-9 _ . : / -` (max 128); `customer_id` 1..2^53−1. `tests/test_openapi_contract.py` keeps the API spec in step |
+| B5 | Synthetic batch path reachable from the production handler, and it crashed (`generate_transaction` not imported) | ✅ | Same PR: body-less invocations return HTTP 400 and run nothing; batch methods and `main.py` removed |
 | B6 | Table and secret names hardcoded, so a staging stack cannot run alongside production | ⛔ | `infrastructure/template.yaml` |
-| B7 | Legacy unconditional `CustomerProfileRepository.save()` can bypass version protection | ⛔ | Flagged in the Codex handoff |
+| B7 | Legacy unconditional `CustomerProfileRepository.save()` could bypass version protection | ✅ | Same PR: `save()`, `CustomerProfileService.learn()` and `FraudStateService.learn_from_transaction()` removed; a guard test fails if they return |
 | B8 | Velocity counted only transactions dated at or before the one being scored, so in a burst a later-dated request that committed first was never counted by either request | ✅ | `fix/velocity-window-both-sides`: count the largest 5-minute window containing the transaction, before or after it. Out-of-order burst: before, all approved; after, each request counts every competitor committed before it, and the last 3 go to REVIEW. Sequential-traffic tests pass on both versions, so normal behaviour is unchanged |
 
 ## Pilot readiness (after blockers)
@@ -69,7 +69,8 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | 2026-12-07 | `fix/atomic-write-serialization` (PR #1) | `pytest`, GitHub CI | 329 passed; CI passed |
 | 2026-12-07 | `chore/redact-aws-identifiers` (PR #2) | `pytest`, OpenAPI, `cfn-lint`, `bash -n deploy.sh`, GitHub CI | 329 passed; all OK |
 | 2026-12-07 | `fix/rescore-on-profile-conflict` (PR #3) | `pytest` | 331 passed, 1 expected failure (B8) |
-| 2026-12-07 | `fix/velocity-window-both-sides` | `pytest`, OpenAPI, `cfn-lint` | 337 passed, 0 expected failures |
+| 2026-12-07 | `fix/velocity-window-both-sides` (PR #4) | `pytest`, GitHub CI | 337 passed; CI passed |
+| 2026-12-07 | `fix/pilot-blockers-b3-b4-b5-b7` | `pytest`, `pyflakes`, OpenAPI, `cfn-lint` | 385 passed; lint clean; all OK |
 
 `sam build` has not been run in this environment (SAM CLI not installed).
 Nothing in this tracker has been deployed to AWS.

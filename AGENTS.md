@@ -55,6 +55,9 @@ Preserve and test:
 7. Malformed AWS errors do not mask original exceptions.
 8. Metrics failures do not change persistence outcomes.
 9. Ambiguous transport failures are not represented as confirmed commits or rollbacks.
+10. Declined transactions are recorded but never learned into the customer profile.
+11. Customer profiles are written only by the version-conditioned atomic commit.
+12. The handler never generates or scores synthetic transactions.
 
 ## Verification
 

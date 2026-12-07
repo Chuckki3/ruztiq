@@ -394,3 +394,110 @@ def test_concurrent_burst_with_out_of_order_timestamps_trips_velocity(dynamodb):
     assert len(flagged) == burst_size - threshold
     for i in flagged:
         assert results[i]["decision"]["decision"] != "APPROVE", i
+
+
+# ----------------------------------------------------------------------
+# B3: declined transactions are recorded but not learned
+# ----------------------------------------------------------------------
+
+
+def _establish_customer(pipeline, count=3):
+    for index in range(count):
+        pipeline.process_existing_transaction(
+            make_transaction(
+                reference=f"NORMAL-{index}",
+                transaction_time=datetime(2026, 12, 7, 10, index * 10, tzinfo=timezone.utc),
+            )
+        )
+
+
+def _fraudulent_transaction(reference="FRAUD-1", hour=2):
+    return make_transaction(
+        reference=reference,
+        amount=900000,
+        payment_method="USSD",
+        device_type="ROOTED-ANDROID",
+        location="Unknown",
+        ip_address="45.1.2.3",
+        merchant_name="CryptoXchange",
+        merchant_category="Entertainment",
+        status="FAILED",
+        transaction_time=datetime(2026, 12, 7, hour, 30, tzinfo=timezone.utc),
+    )
+
+
+def test_declined_transaction_is_recorded_but_not_learned(dynamodb):
+    from src.repositories.customer_profile_repository import (
+        CustomerProfileRepository,
+    )
+    from src.services.pipeline_service import PipelineService
+
+    pipeline = PipelineService()
+    _establish_customer(pipeline)
+    before = CustomerProfileRepository().get_profile(1001, consistent_read=True)
+
+    result = pipeline.process_existing_transaction(_fraudulent_transaction())
+
+    assert result["decision"]["decision"] == "DECLINE"
+
+    # The transaction and its decision are on record.
+    assert count(dynamodb, "Transactions") == 4
+    stored = raw_item(
+        dynamodb, "FraudResults", {"transaction_reference": {"S": "FRAUD-1"}}
+    )
+    assert stored["decision"] == {"S": "DECLINE"}
+
+    # The profile's learned behaviour is untouched; only the version moves.
+    after = CustomerProfileRepository().get_profile(1001, consistent_read=True)
+    assert after.version == before.version + 1
+    for field in (
+        "total_transactions",
+        "total_amount",
+        "highest_amount",
+        "failed_transactions",
+        "known_devices",
+        "known_locations",
+        "known_ips",
+        "known_merchants",
+        "known_payment_methods",
+        "recent_transactions",
+    ):
+        assert getattr(after, field) == getattr(before, field), field
+    assert "ROOTED-ANDROID" not in after.known_devices
+    assert "45.1.2.3" not in after.known_ips
+
+
+def test_repeat_fraud_attempt_is_still_treated_as_unfamiliar(dynamodb):
+    """Before B3, the first attempt taught the profile its device and IP."""
+    from src.services.pipeline_service import PipelineService
+
+    pipeline = PipelineService()
+    _establish_customer(pipeline)
+
+    first = pipeline.process_existing_transaction(_fraudulent_transaction("FRAUD-1", hour=2))
+    second = pipeline.process_existing_transaction(_fraudulent_transaction("FRAUD-2", hour=3))
+
+    for result in (first, second):
+        reasons = result["fraud_result"].reasons
+        assert result["decision"]["decision"] == "DECLINE"
+        assert "New Device" in reasons
+        assert "New IP Address" in reasons
+    assert second["fraud_result"].risk_score == first["fraud_result"].risk_score
+
+
+def test_first_ever_transaction_declined_creates_an_empty_profile(dynamodb):
+    """A brand-new customer whose first transaction is declined learns nothing."""
+    from src.repositories.customer_profile_repository import (
+        CustomerProfileRepository,
+    )
+    from src.services.pipeline_service import PipelineService
+
+    result = PipelineService().process_existing_transaction(_fraudulent_transaction())
+
+    assert result["decision"]["decision"] == "DECLINE"
+    profile = CustomerProfileRepository().get_profile(1001, consistent_read=True)
+    assert profile.version == 1
+    assert profile.total_transactions == 0
+    assert profile.known_devices == []
+    assert profile.known_ips == []
+    assert count(dynamodb, "Transactions") == 1

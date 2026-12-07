@@ -236,15 +236,20 @@ components:
         transaction_reference:
           type: string
           minLength: 1
-          pattern: '\S'
+          maxLength: 128
+          pattern: '^[A-Za-z0-9_.:/-]{1,128}$'
           description: |
             Unique transaction reference and idempotency key.
             A previously processed reference returns its existing result.
+            Letters, digits, underscore, period, colon, slash and hyphen
+            only; no spaces or control characters.
           example: API-TEST123456
 
         customer_id:
           type: integer
-          description: "Customer identifier. Must be an integer; boolean values are rejected. No positive minimum is enforced."
+          minimum: 1
+          maximum: 9007199254740991
+          description: "Customer identifier. Must be a positive integer no larger than 2^53 - 1; boolean values are rejected."
           example: 1001
 
         amount:
@@ -257,6 +262,7 @@ components:
         merchant_name:
           type: string
           minLength: 1
+          maxLength: 200
           pattern: '\S'
           description: Merchant name.
           example: Test Merchant
@@ -264,6 +270,7 @@ components:
         merchant_category:
           type: string
           minLength: 1
+          maxLength: 100
           pattern: '\S'
           description: |
             Merchant category. Some scoring rules use exact category
@@ -277,16 +284,21 @@ components:
 
         device_type:
           type: string
-          description: "Required non-empty string. Whitespace-only values are rejected."
+          minLength: 1
+          maxLength: 100
+          description: "Required non-empty string of at most 100 characters. Whitespace-only values are rejected."
           example: MOBILE
 
         location:
           type: string
-          description: "Required non-empty string. Whitespace-only values are rejected."
+          minLength: 1
+          maxLength: 200
+          description: "Required non-empty string of at most 200 characters. Whitespace-only values are rejected."
           example: Lagos, Nigeria
 
         ip_address:
           type: string
+          maxLength: 45
           description: "Must be a non-empty string containing a valid IPv4 or IPv6 address. Invalid and non-string values produce a validation error."
           example: 197.210.70.10
 
@@ -310,6 +322,9 @@ components:
 
             If omitted or null, the current UTC time is used.
 
+            Timestamps more than 5 minutes after the server's current
+            time are rejected.
+
             An empty string is not treated as omitted and fails timestamp
             parsing.
 
@@ -320,6 +335,7 @@ components:
           type: string
           nullable: true
           minLength: 1
+          maxLength: 16
           pattern: '\S'
           description: |
             Optional non-empty currency label.
@@ -332,6 +348,7 @@ components:
           type: string
           nullable: true
           minLength: 1
+          maxLength: 128
           pattern: '\S'
           description: |
             Optional non-empty merchant identifier.
@@ -344,6 +361,7 @@ components:
           type: string
           nullable: true
           minLength: 1
+          maxLength: 128
           pattern: '\S'
           description: |
             Optional non-empty device identifier.
