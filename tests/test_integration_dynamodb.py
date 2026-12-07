@@ -43,6 +43,7 @@ def dynamodb(monkeypatch):
             "Transactions",
             "CustomerProfiles",
             "FraudResults",
+            "ApiClients",
         }
         for definition in definitions:
             client.create_table(**definition)

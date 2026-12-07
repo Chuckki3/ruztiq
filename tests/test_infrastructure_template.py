@@ -17,7 +17,10 @@ import pytest
 from tests.cfn_template import Intrinsic, Resolver, load_template
 
 ROOT = Path(__file__).resolve().parents[1]
-PRODUCTION_TABLES = {"Transactions", "CustomerProfiles", "FraudResults"}
+# Tables that hold production data today: their names must never change.
+EXISTING_PRODUCTION_TABLES = {"Transactions", "CustomerProfiles", "FraudResults"}
+# Added for per-client API keys (P3).
+PRODUCTION_TABLES = EXISTING_PRODUCTION_TABLES | {"ApiClients"}
 
 # Properties that set a fixed physical name. Each must be scoped to the
 # environment, or two stacks in one account would collide.
@@ -293,3 +296,33 @@ def test_deploy_script_is_executable():
     if mode:
         assert mode[0] == "100755"
     assert os.access(script, os.X_OK)
+
+
+def test_authorizer_can_only_read_its_own_api_clients_table(template):
+    authorizer = template["Resources"]["RuztIQApiAuthorizerFunction"]["Properties"]
+
+    dynamodb_statements = [
+        statement
+        for policy in authorizer["Policies"]
+        if isinstance(policy, dict)
+        for statement in policy.get("Statement", [])
+        if any(action.startswith("dynamodb:") for action in statement.get("Action", []))
+    ]
+    assert dynamodb_statements == [
+        {
+            "Effect": "Allow",
+            "Action": ["dynamodb:GetItem"],
+            "Resource": [Intrinsic("GetAtt", "ApiClientsTable.Arn")],
+        }
+    ]
+
+    env = authorizer["Environment"]["Variables"]
+    assert env["API_CLIENTS_TABLE"] == Intrinsic("Ref", "ApiClientsTable")
+    assert env["ALLOW_LEGACY_TOKEN"] == Intrinsic("Ref", "AllowLegacySharedToken")
+
+
+def test_legacy_shared_token_stays_enabled_by_default(template):
+    """Deploying P3 must not lock out callers still using the shared token."""
+    parameter = template["Parameters"]["AllowLegacySharedToken"]
+    assert parameter["Default"] == "true"
+    assert parameter["AllowedValues"] == ["true", "false"]

@@ -5,7 +5,10 @@ from src.models.api_transaction import APITransaction
 
 from src.services.metrics_service import MetricsService
 
-from src.services.pipeline_service import PipelineService
+from src.services.pipeline_service import (
+    PipelineService,
+    ReferenceOwnedByAnotherClientError,
+)
 
 from src.services.validation_service import (
     ValidationService,
@@ -23,6 +26,14 @@ class RequestRouter:
     def __init__(self):
         self.pipeline = PipelineService()
         self.validator = ValidationService()
+
+    @staticmethod
+    def _client_id(event):
+        """Return the API client identified by the authorizer, if any."""
+        request_context = (event or {}).get("requestContext") or {}
+        authorizer = request_context.get("authorizer") or {}
+        client_id = authorizer.get("client_id")
+        return str(client_id) if client_id else None
 
     def handle(self, event, context=None):
         """
@@ -95,19 +106,36 @@ class RequestRouter:
 
             transaction = api_transaction.to_transaction()
 
+            # The authorizer identifies the API client; its context
+            # is the only source of client_id.
+            transaction.client_id = self._client_id(event)
+
             #
             # Process the transaction through the
             # complete fraud detection pipeline.
             #
-            if context is None:
-                result = self.pipeline.process_existing_transaction(
-                    transaction
-                )
-            else:
-                result = self.pipeline.process_existing_transaction(
-                    transaction,
-                    context=context,
-                )
+            try:
+                if context is None:
+                    result = self.pipeline.process_existing_transaction(
+                        transaction
+                    )
+                else:
+                    result = self.pipeline.process_existing_transaction(
+                        transaction,
+                        context=context,
+                    )
+            except ReferenceOwnedByAnotherClientError:
+                return {
+                    "statusCode": 409,
+                    "body": json.dumps(
+                        {
+                            "error": (
+                                "transaction_reference has already been "
+                                "used; send a unique reference"
+                            )
+                        }
+                    ),
+                }
 
             #
             # Extract fraud evaluation result.
