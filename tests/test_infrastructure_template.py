@@ -281,3 +281,15 @@ def test_custom_metrics_namespace_is_per_environment(template):
     assert namespace(Resolver(template, {"ResourceNameSuffix": "-staging"})) == "RuztIQ-staging"
     # Without the variable (local runs, tests) the production name is kept.
     assert MetricsService.NAMESPACE == "RuztIQ"
+
+
+def test_deploy_script_is_executable():
+    """The docs say ./infrastructure/deploy.sh; git must keep the +x bit."""
+    script = ROOT / "infrastructure" / "deploy.sh"
+    mode = subprocess.run(
+        ["git", "ls-files", "-s", str(script)],
+        capture_output=True, text=True, cwd=ROOT,
+    ).stdout.split()
+    if mode:
+        assert mode[0] == "100755"
+    assert os.access(script, os.X_OK)

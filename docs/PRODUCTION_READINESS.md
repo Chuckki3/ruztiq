@@ -8,7 +8,7 @@ so the history of this file is the history of the work.
 live transactions, and its decisions are compared with confirmed outcomes
 before any decision is enforced.
 
-**Last updated:** 2026-12-07, PR `fix/b6-parameterise-resource-names`
+**Last updated:** 2026-12-07, staging deployed and smoke-tested
 
 ## Summary
 
@@ -18,7 +18,7 @@ before any decision is enforced.
 | Request validation | ✅ Done; limits published in `openapi.yaml` and kept in step by tests |
 | Atomic persistence | ✅ Fixed (PR #1). Previously failed on every write against real DynamoDB |
 | Concurrency safety | ✅ Conflicts rescore (B2); velocity counts bursts in any order (B8) |
-| Deployability (staging) | ✅ Code ready (B6); staging deploy plan awaiting approval (P1) |
+| Deployability (staging) | ✅ Staging stack `ruztiq-staging` live; end-to-end smoke test passed |
 | Client onboarding (auth, docs) | Not started |
 | Operations (alerts, recovery) | Partial |
 | Shadow-mode pilot | Not started |
@@ -42,8 +42,8 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 
 | ID | Item | Status |
 |---|---|---|
-| P1 | Isolated staging stack with synthetic data | 🔧 Plan written (`docs/STAGING_DEPLOYMENT_PLAN.md`), awaiting owner approval |
-| P2 | Authenticated end-to-end smoke test through API Gateway | ⏳ |
+| P1 | Isolated staging stack with synthetic data | ✅ Deployed 2026-12-07 per `docs/STAGING_DEPLOYMENT_PLAN.md`: 17 resources, all `+ Add`, `CREATE_COMPLETE`; production stack and tables unchanged |
+| P2 | Authenticated end-to-end smoke test through API Gateway | ✅ 2026-12-07, 6/6: no token 401; wrong token 403; valid 200 APPROVE; replay 200 identical (idempotent); negative amount 400; reference with a space 400. Staging held exactly 1 result, 1 transaction, profile v1 |
 | P3 | Per-client API keys (replace the single shared token) | ⏳ |
 | P4 | Alarms wired to SNS/email | ⏳ |
 | P5 | Feedback endpoint for confirmed fraud, to measure precision/recall | ⏳ |
@@ -71,7 +71,9 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | 2026-12-07 | `fix/rescore-on-profile-conflict` (PR #3) | `pytest` | 331 passed, 1 expected failure (B8) |
 | 2026-12-07 | `fix/velocity-window-both-sides` (PR #4) | `pytest`, GitHub CI | 337 passed; CI passed |
 | 2026-12-07 | `fix/pilot-blockers-b3-b4-b5-b7` (PR #5) | `pytest`, GitHub CI | 385 passed; CI passed |
-| 2026-12-07 | `fix/b6-parameterise-resource-names` | `pytest`, `pyflakes`, `cfn-lint`, `deploy.sh` with a stub `sam`, resolved-template diff | 409 passed; all OK |
+| 2026-12-07 | `fix/b6-parameterise-resource-names` (PR #6) | `pytest`, GitHub CI | 409 passed; CI passed |
+| 2026-12-07 | `main` @ `5ad16e4` | `sam build` (SAM CLI 1.164.0), staging deploy | Build succeeded; `ruztiq-staging` `CREATE_COMPLETE` |
+| 2026-12-07 | `ruztiq-staging` | Authenticated smoke test through API Gateway | 6/6 passed; production `sentineliq` unchanged (`UPDATE_COMPLETE`, last updated 2026-09-24) |
 
 `sam build` has not been run in this environment (SAM CLI not installed).
 Nothing in this tracker has been deployed to AWS.
