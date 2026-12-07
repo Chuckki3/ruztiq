@@ -813,3 +813,22 @@ def test_get_recent_transactions_supports_strongly_consistent_query():
         window_minutes=5,
     )
     assert "ConsistentRead" not in repository.table.query.call_args.kwargs
+
+
+
+def test_get_recent_transactions_can_include_later_dated_transactions():
+    repository = TransactionRepository.__new__(TransactionRepository)
+    repository.table = MagicMock()
+    repository.table.query.return_value = {"Items": []}
+    anchor = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+
+    repository.get_recent_transactions(
+        customer_id=1001,
+        transaction_time=anchor,
+        window_minutes=5,
+        window_after_minutes=5,
+    )
+
+    values = repository.table.query.call_args.kwargs["ExpressionAttributeValues"]
+    assert values[":start_key"] == f"{(anchor - timedelta(minutes=5)).isoformat()}#"
+    assert values[":end_key"] == f"{(anchor + timedelta(minutes=5)).isoformat()}#\uffff"

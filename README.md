@@ -45,7 +45,7 @@ flowchart LR
 
 ## Processing and data integrity
 
-For a new transaction, the pipeline checks the transaction reference for an existing result, reads the existing customer profile without creating one, retrieves prior transactions in the five-minute velocity window, scores and decides, then applies learning in memory. The current transaction is not included in its own history, and profile learning does not affect the score currently being evaluated.
+For a new transaction, the pipeline checks the transaction reference for an existing result, reads the existing customer profile without creating one, retrieves the customer's transactions within five minutes either side for velocity analysis, scores and decides, then applies learning in memory. The current transaction is not included in its own history, and profile learning does not affect the score currently being evaluated.
 
 The fraud result, updated profile, and transaction record are submitted together through DynamoDB `TransactWriteItems`. A profile version condition detects concurrent profile updates; on a confirmed version conflict, the pipeline reloads the profile and reapplies learning without scoring again. The fraud-result conditional write is the duplicate guard. A duplicate returns the stored winning result through the normal response shape, without learning again. Duplicate recovery uses a strongly consistent read.
 

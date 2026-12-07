@@ -227,10 +227,12 @@ class TransactionRepository:
         transaction_time,
         window_minutes=5,
         consistent_read=False,
+        window_after_minutes=0,
     ):
         """
-        Retrieve all transactions for a customer within the preceding
-        time window, ordered chronologically.
+        Retrieve all transactions for a customer from window_minutes
+        before transaction_time to window_after_minutes after it,
+        ordered chronologically.
 
         ``consistent_read=True`` requests a strongly consistent query,
         so transactions committed by a concurrent request are visible.
@@ -249,8 +251,12 @@ class TransactionRepository:
         start_key = (
             f"{window_start.isoformat()}#"
         )
+        window_end = (
+            transaction_time
+            + timedelta(minutes=window_after_minutes)
+        )
         end_key = (
-            f"{transaction_time.isoformat()}"
+            f"{window_end.isoformat()}"
             f"#\uffff"
         )
 

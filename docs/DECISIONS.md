@@ -43,3 +43,9 @@ The primary scoring endpoint is POST /score. Keep request validation, authentica
 ## 10. Separate demonstration from production
 
 A demonstration environment must be isolated from production resources and use synthetic data. Production deployment, AWS resource changes, and creation of a demo environment each require explicit approval.
+
+## 11. Count velocity in any window containing the transaction
+
+Velocity counts the largest number of the customer's other transactions inside any single `window_minutes` window that contains the transaction being scored, whether that window falls before or after it.
+
+*Added 2026-12-07 (owner approved).* The earlier rule counted only transactions dated at or before the scored one. In a concurrent burst, a later-dated request that committed first was never counted by either request. For ordinary sequential traffic the new rule gives exactly the old count, so it adds no sensitivity to normal behaviour; it only closes the burst gap.

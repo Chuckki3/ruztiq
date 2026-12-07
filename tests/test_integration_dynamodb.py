@@ -366,16 +366,13 @@ def test_concurrent_burst_is_rescored_and_trips_velocity(dynamodb):
         assert stored["decision"] == {"S": results[i]["decision"]["decision"]}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Known gap B8 (docs/PRODUCTION_READINESS.md): the velocity window "
-        "counts only transactions dated at or before the one being scored, "
-        "so a competitor with a later timestamp that commits first is never "
-        "counted by either request. Remove this marker when B8 is fixed."
-    ),
-)
 def test_concurrent_burst_with_out_of_order_timestamps_trips_velocity(dynamodb):
+    """
+    B8: competitors carry later timestamps and commit first. Previously
+    neither request counted the other, so all 8 were approved. Velocity
+    now counts any 5-minute window containing the transaction, so the
+    burst is seen whichever request commits first.
+    """
     from src.services.pipeline_service import PipelineService
 
     burst_size = 8
@@ -385,6 +382,15 @@ def test_concurrent_burst_with_out_of_order_timestamps_trips_velocity(dynamodb):
     )
 
     assert len(commit_order) == burst_size
+    assert commit_order == list(reversed(range(burst_size)))
+
+    # The same growth as the equal-timestamp burst: each committed
+    # request counts every competitor committed before it.
+    seen = [results[i]["velocity"]["recent_transactions"] for i in commit_order]
+    assert seen == list(range(burst_size))
+
     threshold = PipelineService().velocity_engine.transaction_threshold
-    assert threshold < burst_size
-    assert any(results[i]["decision"]["velocity_violation"] for i in commit_order)
+    flagged = [i for i in commit_order if results[i]["decision"]["velocity_violation"]]
+    assert len(flagged) == burst_size - threshold
+    for i in flagged:
+        assert results[i]["decision"]["decision"] != "APPROVE", i
