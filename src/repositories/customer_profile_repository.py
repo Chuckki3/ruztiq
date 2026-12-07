@@ -106,6 +106,11 @@ class CustomerProfileRepository:
 
         return CustomerProfile(
             customer_id=int(item["customer_id"]),
+            version=(
+                int(item["version"])
+                if item.get("version") is not None
+                else None
+            ),
             first_seen=(
                 CustomerProfileRepository._string_to_datetime(
                     item.get("first_seen")
@@ -214,6 +219,9 @@ class CustomerProfileRepository:
             ),
         }
 
+        if profile.version is not None:
+            item["version"] = int(profile.version)
+
         first_seen = cls._datetime_to_string(
             profile.first_seen
         )
@@ -229,6 +237,55 @@ class CustomerProfileRepository:
             item["last_seen"] = last_seen
 
         return item
+
+    @classmethod
+    def _versioned_profile_item(cls, profile):
+        """Build a profile item and write condition for atomic updates.
+
+        ``profile.version`` is the version observed by the caller. The
+        returned item advances that version, initializing legacy and new
+        profiles at version 1.
+        """
+        expected_version = profile.version
+        item = cls._profile_item(profile)
+
+        # Version zero identifies a genuinely new customer.
+        if expected_version == 0:
+            item["version"] = 1
+            return {
+                "Item": item,
+                "ConditionExpression": "attribute_not_exists(customer_id)",
+            }
+
+        # None identifies an existing legacy profile.
+        if expected_version is None:
+            item["version"] = 1
+            return {
+                "Item": item,
+                "ConditionExpression": (
+                    "attribute_exists(customer_id) "
+                    "AND attribute_not_exists(#version)"
+                ),
+                "ExpressionAttributeNames": {
+                    "#version": "version",
+                },
+            }
+
+        expected_version = int(expected_version)
+        item["version"] = expected_version + 1
+
+        return {
+            "Item": item,
+            "ConditionExpression": (
+                "#version = :expected_version"
+            ),
+            "ExpressionAttributeNames": {
+                "#version": "version",
+            },
+            "ExpressionAttributeValues": {
+                ":expected_version": expected_version,
+            },
+        }
 
     @staticmethod
     def _serialize_recent_transactions(
@@ -256,18 +313,22 @@ class CustomerProfileRepository:
     # PROFILE RETRIEVAL
     # ==========================================================
 
-    def get_profile(self, customer_id):
+    def get_profile(self, customer_id, consistent_read=False):
         """
         Retrieve an existing customer profile.
 
         Returns:
             CustomerProfile | None
         """
-        response = self.table.get_item(
-            Key={
+        lookup = {
+            "Key": {
                 "customer_id": int(customer_id),
             }
-        )
+        }
+        if consistent_read:
+            lookup["ConsistentRead"] = True
+
+        response = self.table.get_item(**lookup)
 
         return self._item_to_profile(
             response.get("Item")

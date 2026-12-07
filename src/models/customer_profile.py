@@ -30,6 +30,7 @@ class CustomerProfile:
     recent_transactions: List[str] = field(
         default_factory=list
     )
+    version: Optional[int] = None
 
     def to_dict(self):
         """

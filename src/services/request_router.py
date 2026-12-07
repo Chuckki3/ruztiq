@@ -24,7 +24,7 @@ class RequestRouter:
         self.pipeline = PipelineService()
         self.validator = ValidationService()
 
-    def handle(self, event):
+    def handle(self, event, context=None):
         """
         Route API Gateway requests or batch invocations.
         """
@@ -97,9 +97,15 @@ class RequestRouter:
             # Process the transaction through the
             # complete fraud detection pipeline.
             #
-            result = self.pipeline.process_existing_transaction(
-                transaction
-            )
+            if context is None:
+                result = self.pipeline.process_existing_transaction(
+                    transaction
+                )
+            else:
+                result = self.pipeline.process_existing_transaction(
+                    transaction,
+                    context=context,
+                )
 
             #
             # Extract fraud evaluation result.

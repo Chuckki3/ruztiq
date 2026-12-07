@@ -7,7 +7,8 @@ s3_prefix = "sentineliq"
 region = "eu-west-1"
 confirm_changeset = true
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "ApiAuthSecretArn=\"arn:aws:secretsmanager:eu-west-1:619240106198:secret:sentineliq/api/auth-ZN9GWU\""
+# ApiAuthSecretArn is supplied at deploy time by deploy.sh from the
+# API_AUTH_SECRET_ARN environment variable, so it is not committed here.
 image_repositories = []
 
 [default.global.parameters]

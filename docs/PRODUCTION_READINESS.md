@@ -1,0 +1,72 @@
+# RuztIQ Production Readiness Tracker
+
+The single source of truth for how close RuztIQ is to a production pilot.
+Every pull request that resolves an item updates this file in the same PR,
+so the history of this file is the history of the work.
+
+**Goal:** a shadow-mode pilot with a host fintech. RuztIQ scores copies of
+live transactions, and its decisions are compared with confirmed outcomes
+before any decision is enforced.
+
+**Last updated:** 2026-12-07, PR `chore/redact-aws-identifiers` (candidate promoted to `main`)
+
+## Summary
+
+| Stage | Status |
+|---|---|
+| Core scoring logic | Working, tested |
+| Request validation | Mostly done; gaps listed in B4 |
+| Atomic persistence | ✅ Fixed (PR #1). Previously failed on every write against real DynamoDB |
+| Concurrency safety | **Open**: velocity rule can be bypassed by bursts (B2) |
+| Deployability (staging) | Not started |
+| Client onboarding (auth, docs) | Not started |
+| Operations (alerts, recovery) | Partial |
+| Shadow-mode pilot | Not started |
+
+Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
+
+## Release blockers
+
+| ID | Item | Status | Evidence / PR |
+|---|---|---|---|
+| B1 | Atomic write double-serialised every attribute, so DynamoDB rejected all new transactions | ✅ | PR #1: 7 emulated-DynamoDB tests fail on the old code and pass on the fix |
+| B2 | Concurrent requests for one customer are scored on stale history; on a version conflict the stale decision is kept. In a simulated burst of 8, all 8 were approved | ⛔ | Needs the decision changed to "reload and rescore" (`docs/DECISIONS.md` §6) |
+| B3 | Declined transactions are learned into the customer profile, so a fraudster's device, IP and location become "known" | ⛔ | Pipeline learns unconditionally |
+| B4 | Validation gaps: future timestamps accepted (e.g. 2099); no length limit on `location`; `transaction_reference` accepts spaces and newlines | ⛔ | Reproduced with `ValidationService` |
+| B5 | Synthetic batch path reachable from the production handler, and it crashes (`generate_transaction` not imported) | ⛔ | `request_router.py`, `pipeline_service.py` |
+| B6 | Table and secret names hardcoded, so a staging stack cannot run alongside production | ⛔ | `infrastructure/template.yaml` |
+| B7 | Legacy unconditional `CustomerProfileRepository.save()` can bypass version protection | ⛔ | Flagged in the Codex handoff |
+
+## Pilot readiness (after blockers)
+
+| ID | Item | Status |
+|---|---|---|
+| P1 | Isolated staging stack with synthetic data | ⏳ |
+| P2 | Authenticated end-to-end smoke test through API Gateway | ⏳ |
+| P3 | Per-client API keys (replace the single shared token) | ⏳ |
+| P4 | Alarms wired to SNS/email | ⏳ |
+| P5 | Feedback endpoint for confirmed fraud, to measure precision/recall | ⏳ |
+| P6 | Partner integration guide (shadow mode, retries, error codes) | ⏳ |
+| P7 | Tested recovery procedure (restore from PITR into a scratch table) | ⏳ |
+
+## Housekeeping
+
+| Item | Status |
+|---|---|
+| CI ran only on PRs into `main` and ignored `requirements-dev.txt` | ✅ Fixed in PR #1 |
+| AWS account ID, API ID and secret ARN were committed in public files | ✅ Removed from current files (`chore/redact-aws-identifiers`); values kept privately by the owner. They remain in git history, and none of them is a credential |
+| `deploy.sh` now requires `API_AUTH_SECRET_ARN` to be exported instead of reading it from `samconfig.toml` | ✅ |
+| `docs/RELEASE_STATUS.md` said candidate changes were uncommitted | ✅ Corrected |
+
+## Verification log
+
+| Date | Branch / commit | Check | Result |
+|---|---|---|---|
+| 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | `pytest` | 322 passed (all persistence tests mocked the client) |
+| 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | Emulated-DynamoDB write | Failed: `TransactionCanceledException [TypeError x3]` |
+| 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | OpenAPI validation, `cfn-lint`, `bash -n deploy.sh` | Passed |
+| 2026-12-07 | `fix/atomic-write-serialization` (PR #1) | `pytest`, GitHub CI | 329 passed; CI passed |
+| 2026-12-07 | `chore/redact-aws-identifiers` | `pytest`, OpenAPI, `cfn-lint`, `bash -n deploy.sh` | 329 passed; all OK |
+
+`sam build` has not been run in this environment (SAM CLI not installed).
+Nothing in this tracker has been deployed to AWS.

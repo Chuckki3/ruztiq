@@ -56,6 +56,40 @@ class TransactionRepository:
             f"#{transaction_reference}"
         )
 
+    @classmethod
+    def _transaction_item(cls, transaction):
+        """
+        Build the DynamoDB item for an evaluated transaction.
+
+        Keeping item construction separate allows the atomic
+        persistence coordinator to reuse the exact same schema.
+        """
+        transaction_time = cls._normalize_datetime(
+            transaction.transaction_time
+        )
+
+        return {
+            "customer_id": int(transaction.customer_id),
+            "transaction_key": cls._transaction_key(
+                transaction_time,
+                transaction.transaction_reference,
+            ),
+            "transaction_reference": (
+                transaction.transaction_reference
+            ),
+            "amount": Decimal(
+                str(transaction.amount)
+            ),
+            "merchant_name": transaction.merchant_name,
+            "merchant_category": transaction.merchant_category,
+            "payment_method": transaction.payment_method,
+            "device_type": transaction.device_type,
+            "transaction_time": transaction_time.isoformat(),
+            "location": transaction.location,
+            "ip_address": transaction.ip_address,
+            "status": transaction.status,
+        }
+
     @staticmethod
     def _parse_datetime(value):
         if isinstance(value, datetime):
@@ -115,32 +149,7 @@ class TransactionRepository:
         """
         Persist a transaction to DynamoDB.
         """
-
-        transaction_time = self._normalize_datetime(
-            transaction.transaction_time
-        )
-
-        item = {
-            "customer_id": int(transaction.customer_id),
-            "transaction_key": self._transaction_key(
-                transaction_time,
-                transaction.transaction_reference,
-            ),
-            "transaction_reference": (
-                transaction.transaction_reference
-            ),
-            "amount": Decimal(
-                str(transaction.amount)
-            ),
-            "merchant_name": transaction.merchant_name,
-            "merchant_category": transaction.merchant_category,
-            "payment_method": transaction.payment_method,
-            "device_type": transaction.device_type,
-            "transaction_time": transaction_time.isoformat(),
-            "location": transaction.location,
-            "ip_address": transaction.ip_address,
-            "status": transaction.status,
-        }
+        item = self._transaction_item(transaction)
 
         self.table.put_item(Item=item)
 
@@ -219,48 +228,63 @@ class TransactionRepository:
         window_minutes=5,
     ):
         """
-        Retrieve transactions for a customer within the preceding
+        Retrieve all transactions for a customer within the preceding
         time window, ordered chronologically.
-        """
 
+        DynamoDB Query responses are limited to 1 MB per page.
+        LastEvaluatedKey is followed until the complete result set
+        has been retrieved.
+        """
         transaction_time = self._normalize_datetime(
             transaction_time
         )
-
         window_start = (
             transaction_time
             - timedelta(minutes=window_minutes)
         )
-
         start_key = (
             f"{window_start.isoformat()}#"
         )
-
         end_key = (
             f"{transaction_time.isoformat()}"
             f"#\uffff"
         )
 
-        response = self.table.query(
-            KeyConditionExpression=(
+        query_kwargs = {
+            "KeyConditionExpression": (
                 "customer_id = :customer_id "
                 "AND transaction_key BETWEEN "
                 ":start_key AND :end_key"
             ),
-            ExpressionAttributeValues={
+            "ExpressionAttributeValues": {
                 ":customer_id": int(customer_id),
                 ":start_key": start_key,
                 ":end_key": end_key,
             },
-            ScanIndexForward=True,
-        )
+            "ScanIndexForward": True,
+        }
 
         transactions = []
+        exclusive_start_key = None
 
-        for item in response.get("Items", []):
-            transaction = self._item_to_transaction(item)
+        while True:
+            if exclusive_start_key is not None:
+                query_kwargs["ExclusiveStartKey"] = (
+                    exclusive_start_key
+                )
 
-            if transaction is not None:
-                transactions.append(transaction)
+            response = self.table.query(**query_kwargs)
+
+            for item in response.get("Items", []):
+                transaction = self._item_to_transaction(item)
+                if transaction is not None:
+                    transactions.append(transaction)
+
+            exclusive_start_key = response.get(
+                "LastEvaluatedKey"
+            )
+
+            if exclusive_start_key is None:
+                break
 
         return transactions

@@ -3,10 +3,26 @@ from decimal import Decimal
 from unittest.mock import MagicMock
 
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, ReadTimeoutError
 
+from src.models.customer_profile import CustomerProfile
 from src.models.fraud_result import FraudResult
+from src.models.transaction import Transaction
+from src.profiles.customer_profile_service import CustomerProfileService
+from src.repositories.customer_profile_repository import (
+    CustomerProfileRepository,
+)
 from src.repositories.fraud_repository import FraudRepository
+from src.repositories.transaction_repository import TransactionRepository
+from src.services.metrics_service import MetricsService
+
+
+@pytest.fixture(autouse=True)
+def isolate_cloudwatch_metrics(monkeypatch):
+    monkeypatch.setattr(
+        "src.services.metrics_service.cloudwatch.put_metric_data",
+        MagicMock(),
+    )
 
 
 def make_fraud_result():
@@ -50,6 +66,56 @@ def make_repository():
     repository.table = MagicMock()
 
     return repository
+
+
+def make_atomic_profile(version=3):
+    profile = CustomerProfile(customer_id=1001, version=version)
+    profile_service = CustomerProfileService(repository=MagicMock())
+    return profile_service.learn_from_profile(
+        profile,
+        Transaction(
+            customer_id=1001,
+            transaction_reference="TX-REPO-001",
+            amount=125.5,
+            merchant_name="Merchant A",
+            merchant_category="Retail",
+            payment_method="CARD",
+            device_type="Mobile",
+            transaction_time=datetime(2026, 8, 27, 12, tzinfo=UTC),
+            location="Lagos",
+            ip_address="192.0.2.10",
+            status="APPROVED",
+        ),
+    )
+
+
+def make_atomic_transaction():
+    return Transaction(
+        customer_id=1001,
+        transaction_reference="TX-REPO-001",
+        amount=125.5,
+        merchant_name="Merchant A",
+        merchant_category="Retail",
+        payment_method="CARD",
+        device_type="Mobile",
+        transaction_time=datetime(2026, 8, 27, 12, tzinfo=UTC),
+        location="Lagos",
+        ip_address="192.0.2.10",
+        status="APPROVED",
+    )
+
+
+def transaction_cancellation_error(reasons):
+    return ClientError(
+        {
+            "Error": {
+                "Code": "TransactionCanceledException",
+                "Message": "Transaction canceled",
+            },
+            "CancellationReasons": reasons,
+        },
+        "TransactWriteItems",
+    )
 
 
 def conditional_failure():
@@ -264,6 +330,21 @@ def test_get_result_returns_none_when_missing():
         Key={
             "transaction_reference": "TX-MISSING"
         }
+    )
+
+
+def test_get_result_can_request_strongly_consistent_read():
+    repository = make_repository()
+    repository.table.get_item.return_value = {}
+
+    assert repository.get_result(
+        "TX-STRONG",
+        consistent_read=True,
+    ) is None
+
+    repository.table.get_item.assert_called_once_with(
+        Key={"transaction_reference": "TX-STRONG"},
+        ConsistentRead=True,
     )
 
 
@@ -514,6 +595,403 @@ def test_insert_result_if_absent_propagates_unexpected_error():
         )
 
 
+def test_persist_transaction_atomically_writes_three_versioned_records(
+    monkeypatch,
+):
+    repository = make_repository()
+    monkeypatch.setenv("FRAUD_RESULTS_TABLE", "FraudResults")
+    monkeypatch.setenv("CUSTOMER_PROFILES_TABLE", "CustomerProfiles")
+    monkeypatch.setenv("TRANSACTIONS_TABLE", "Transactions")
+
+    profile = make_atomic_profile(version=3)
+    transaction = make_atomic_transaction()
+    expected_profile = CustomerProfileRepository._profile_item(profile)
+    expected_profile["version"] = 4
+    expected_transaction = TransactionRepository._transaction_item(
+        transaction
+    )
+    expected_fraud_result = FraudRepository._result_with_decision_item(
+        make_fraud_result(),
+        make_decision(),
+    )
+
+    stored = repository.persist_transaction_atomically(
+        result=make_fraud_result(),
+        decision=make_decision(),
+        profile=profile,
+        transaction=transaction,
+    )
+
+    assert stored is True
+    call = repository.dynamodb.meta.client.transact_write_items
+    call.assert_called_once()
+    actions = call.call_args.kwargs["TransactItems"]
+    assert len(actions) == 3
+
+    fraud_action = actions[0]["Put"]
+    assert fraud_action["TableName"] == "FraudResults"
+    assert fraud_action["Item"] == expected_fraud_result
+    assert fraud_action["ConditionExpression"] == (
+        "attribute_not_exists(transaction_reference)"
+    )
+
+    profile_action = actions[1]["Put"]
+    assert profile_action["TableName"] == "CustomerProfiles"
+    assert profile_action["Item"] == expected_profile
+    assert profile_action["ConditionExpression"] == "#version = :expected_version"
+    assert profile_action["ExpressionAttributeNames"] == {
+        "#version": "version"
+    }
+    assert profile_action["ExpressionAttributeValues"] == {
+        ":expected_version": 3
+    }
+
+    transaction_action = actions[2]["Put"]
+    assert transaction_action["TableName"] == "Transactions"
+    assert transaction_action["Item"] == expected_transaction
+    assert profile.version == 4
+
+
+def test_atomic_write_initializes_new_profile_only_when_key_is_absent(
+    monkeypatch,
+):
+    repository = make_repository()
+    monkeypatch.setenv("FRAUD_RESULTS_TABLE", "FraudResults")
+    monkeypatch.setenv("CUSTOMER_PROFILES_TABLE", "CustomerProfiles")
+    monkeypatch.setenv("TRANSACTIONS_TABLE", "Transactions")
+
+    profile = make_atomic_profile(version=0)
+    repository.persist_transaction_atomically(
+        result=make_fraud_result(),
+        decision=make_decision(),
+        profile=profile,
+        transaction=make_atomic_transaction(),
+    )
+
+    profile_action = (
+        repository.dynamodb.meta.client.transact_write_items
+        .call_args.kwargs["TransactItems"][1]["Put"]
+    )
+    assert profile_action["Item"]["version"] == 1
+    assert profile_action["ConditionExpression"] == (
+        "attribute_not_exists(customer_id)"
+    )
+    assert "ExpressionAttributeNames" not in profile_action
+    assert "ExpressionAttributeValues" not in profile_action
+    assert profile.version == 1
+
+
+def test_atomic_write_initializes_version_for_legacy_profile(monkeypatch):
+    repository = make_repository()
+    monkeypatch.setenv("FRAUD_RESULTS_TABLE", "FraudResults")
+    monkeypatch.setenv("CUSTOMER_PROFILES_TABLE", "CustomerProfiles")
+    monkeypatch.setenv("TRANSACTIONS_TABLE", "Transactions")
+    profile = make_atomic_profile(version=None)
+
+    repository.persist_transaction_atomically(
+        result=make_fraud_result(),
+        decision=make_decision(),
+        profile=profile,
+        transaction=make_atomic_transaction(),
+    )
+
+    profile_action = repository.dynamodb.meta.client.transact_write_items.call_args.kwargs[
+        "TransactItems"
+    ][1]["Put"]
+    assert profile_action["Item"]["version"] == 1
+    assert profile_action["ConditionExpression"] == (
+        "attribute_exists(customer_id) "
+        "AND attribute_not_exists(#version)"
+    )
+    assert profile_action["ExpressionAttributeNames"] == {
+        "#version": "version"
+    }
+    assert "ExpressionAttributeValues" not in profile_action
+
+
+def test_atomic_write_classifies_fraud_result_conflict_as_duplicate(
+    monkeypatch,
+):
+    repository = make_repository()
+    monkeypatch.setenv("FRAUD_RESULTS_TABLE", "FraudResults")
+    monkeypatch.setenv("CUSTOMER_PROFILES_TABLE", "CustomerProfiles")
+    monkeypatch.setenv("TRANSACTIONS_TABLE", "Transactions")
+    repository.dynamodb.meta.client.transact_write_items.side_effect = (
+        transaction_cancellation_error(
+            [
+                {"Code": "ConditionalCheckFailed"},
+                {"Code": "None"},
+                {"Code": "None"},
+            ]
+        )
+    )
+    profile = make_atomic_profile(version=3)
+
+    stored = repository.persist_transaction_atomically(
+        result=make_fraud_result(),
+        decision=make_decision(),
+        profile=profile,
+        transaction=make_atomic_transaction(),
+    )
+
+    assert stored is False
+    assert profile.version == 3
+    repository.dynamodb.meta.client.transact_write_items.assert_called_once()
+
+
+def test_atomic_write_does_not_misclassify_profile_version_conflict_as_duplicate(
+    monkeypatch,
+):
+    repository = make_repository()
+    monkeypatch.setenv("FRAUD_RESULTS_TABLE", "FraudResults")
+    monkeypatch.setenv("CUSTOMER_PROFILES_TABLE", "CustomerProfiles")
+    monkeypatch.setenv("TRANSACTIONS_TABLE", "Transactions")
+    repository.dynamodb.meta.client.transact_write_items.side_effect = (
+        transaction_cancellation_error(
+            [
+                {"Code": "None"},
+                {"Code": "ConditionalCheckFailed"},
+                {"Code": "None"},
+            ]
+        )
+    )
+    profile = make_atomic_profile(version=3)
+
+    with pytest.raises(ClientError):
+        repository.persist_transaction_atomically(
+            result=make_fraud_result(),
+            decision=make_decision(),
+            profile=profile,
+            transaction=make_atomic_transaction(),
+        )
+
+    assert profile.version == 3
+
+
+@pytest.mark.parametrize(
+    "reasons",
+    [
+        None,
+        "not-a-reason-list",
+        {"0": {"Code": "ConditionalCheckFailed"}},
+        [],
+        [{"Code": "None"}],
+        [None],
+        ["not-a-reason-mapping"],
+        [{"Code": None}],
+        [{"Code": 7}],
+    ],
+)
+def test_cancellation_code_returns_none_for_missing_or_malformed_reasons(
+    reasons,
+):
+    exc = transaction_cancellation_error(reasons)
+
+    assert FraudRepository._cancellation_code(exc, 0) is None
+
+
+def test_atomic_duplicate_with_unavailable_reasons_reraises_original_client_error(
+    monkeypatch,
+):
+    repository = make_repository()
+    monkeypatch.setenv("FRAUD_RESULTS_TABLE", "FraudResults")
+    monkeypatch.setenv("CUSTOMER_PROFILES_TABLE", "CustomerProfiles")
+    monkeypatch.setenv("TRANSACTIONS_TABLE", "Transactions")
+    original_error = transaction_cancellation_error(None)
+    repository.dynamodb.meta.client.transact_write_items.side_effect = original_error
+    profile = make_atomic_profile(version=3)
+
+    with pytest.raises(ClientError) as raised:
+        repository.persist_transaction_atomically(
+            result=make_fraud_result(),
+            decision=make_decision(),
+            profile=profile,
+            transaction=make_atomic_transaction(),
+        )
+
+    assert raised.value is original_error
+    assert profile.version == 3
+
+
+def test_atomic_duplicate_with_malformed_reasons_reraises_original_client_error(
+    monkeypatch,
+):
+    repository = make_repository()
+    monkeypatch.setenv("FRAUD_RESULTS_TABLE", "FraudResults")
+    monkeypatch.setenv("CUSTOMER_PROFILES_TABLE", "CustomerProfiles")
+    monkeypatch.setenv("TRANSACTIONS_TABLE", "Transactions")
+    original_error = transaction_cancellation_error([None, None, None])
+    repository.dynamodb.meta.client.transact_write_items.side_effect = original_error
+    profile = make_atomic_profile(version=3)
+
+    with pytest.raises(ClientError) as raised:
+        repository.persist_transaction_atomically(
+            result=make_fraud_result(),
+            decision=make_decision(),
+            profile=profile,
+            transaction=make_atomic_transaction(),
+        )
+
+    assert raised.value is original_error
+    assert profile.version == 3
+
+
+@pytest.mark.parametrize(
+    "response",
+    [None, "malformed-response", []],
+)
+def test_atomic_write_reraises_original_client_error_with_malformed_response(
+    monkeypatch,
+    response,
+):
+    repository = make_repository()
+    original_error = transaction_cancellation_error(
+        [{"Code": "ConditionalCheckFailed"}, {"Code": "None"}]
+    )
+    original_error.response = response
+    repository.dynamodb.meta.client.transact_write_items.side_effect = original_error
+    profile = make_atomic_profile(version=3)
+
+    with pytest.raises(ClientError) as raised:
+        repository.persist_transaction_atomically(
+            result=make_fraud_result(),
+            decision=make_decision(),
+            profile=profile,
+            transaction=make_atomic_transaction(),
+        )
+
+    assert raised.value is original_error
+    assert profile.version == 3
+
+
+@pytest.mark.parametrize(
+    "error_value",
+    [None, "malformed-error", []],
+)
+def test_atomic_write_reraises_original_client_error_with_malformed_error_field(
+    monkeypatch,
+    error_value,
+):
+    repository = make_repository()
+    original_error = transaction_cancellation_error(
+        [{"Code": "ConditionalCheckFailed"}, {"Code": "None"}]
+    )
+    original_error.response["Error"] = error_value
+    repository.dynamodb.meta.client.transact_write_items.side_effect = original_error
+    profile = make_atomic_profile(version=3)
+
+    with pytest.raises(ClientError) as raised:
+        repository.persist_transaction_atomically(
+            result=make_fraud_result(),
+            decision=make_decision(),
+            profile=profile,
+            transaction=make_atomic_transaction(),
+        )
+
+    assert raised.value is original_error
+    assert profile.version == 3
+
+
+def test_atomic_write_propagates_unrelated_client_error_without_version_change(
+    monkeypatch,
+):
+    repository = make_repository()
+    monkeypatch.setenv("FRAUD_RESULTS_TABLE", "FraudResults")
+    monkeypatch.setenv("CUSTOMER_PROFILES_TABLE", "CustomerProfiles")
+    monkeypatch.setenv("TRANSACTIONS_TABLE", "Transactions")
+    original_error = ClientError(
+        {
+            "Error": {
+                "Code": "ProvisionedThroughputExceededException",
+                "Message": "Capacity exceeded",
+            }
+        },
+        "TransactWriteItems",
+    )
+    repository.dynamodb.meta.client.transact_write_items.side_effect = original_error
+    profile = make_atomic_profile(version=3)
+
+    with pytest.raises(ClientError) as raised:
+        repository.persist_transaction_atomically(
+            result=make_fraud_result(),
+            decision=make_decision(),
+            profile=profile,
+            transaction=make_atomic_transaction(),
+        )
+
+    assert raised.value is original_error
+    assert profile.version == 3
+
+
+def test_repeated_successful_atomic_writes_increment_refreshed_versions_once(
+    monkeypatch,
+):
+    repository = make_repository()
+    monkeypatch.setenv("FRAUD_RESULTS_TABLE", "FraudResults")
+    monkeypatch.setenv("CUSTOMER_PROFILES_TABLE", "CustomerProfiles")
+    monkeypatch.setenv("TRANSACTIONS_TABLE", "Transactions")
+    first_profile = make_atomic_profile(version=3)
+    second_profile = make_atomic_profile(version=4)
+    second_result = make_fraud_result()
+    second_result.transaction_reference = "TX-REPO-002"
+    second_transaction = make_atomic_transaction()
+    second_transaction.transaction_reference = "TX-REPO-002"
+
+    assert repository.persist_transaction_atomically(
+        result=make_fraud_result(),
+        decision=make_decision(),
+        profile=first_profile,
+        transaction=make_atomic_transaction(),
+    ) is True
+    assert first_profile.version == 4
+
+    assert repository.persist_transaction_atomically(
+        result=second_result,
+        decision=make_decision(),
+        profile=second_profile,
+        transaction=second_transaction,
+    ) is True
+
+    assert second_profile.version == 5
+    calls = repository.dynamodb.meta.client.transact_write_items.call_args_list
+    assert len(calls) == 2
+    first_profile_action = calls[0].kwargs["TransactItems"][1]["Put"]
+    second_profile_action = calls[1].kwargs["TransactItems"][1]["Put"]
+    assert first_profile_action["Item"]["version"] == 4
+    assert second_profile_action["Item"]["version"] == 5
+    assert first_profile_action["ExpressionAttributeValues"] == {
+        ":expected_version": 3
+    }
+    assert second_profile_action["ExpressionAttributeValues"] == {
+        ":expected_version": 4
+    }
+
+
+def test_atomic_write_propagates_transaction_failure_without_fallback_writes(
+    monkeypatch,
+):
+    repository = make_repository()
+    monkeypatch.setenv("FRAUD_RESULTS_TABLE", "FraudResults")
+    monkeypatch.setenv("CUSTOMER_PROFILES_TABLE", "CustomerProfiles")
+    monkeypatch.setenv("TRANSACTIONS_TABLE", "Transactions")
+    profile = make_atomic_profile(version=3)
+    repository.dynamodb.meta.client.transact_write_items.side_effect = RuntimeError(
+        "DynamoDB unavailable"
+    )
+
+    with pytest.raises(RuntimeError, match="DynamoDB unavailable"):
+        repository.persist_transaction_atomically(
+            result=make_fraud_result(),
+            decision=make_decision(),
+            profile=profile,
+            transaction=make_atomic_transaction(),
+        )
+
+    assert profile.version == 3
+    repository.dynamodb.meta.client.transact_write_items.assert_called_once()
+    repository.table.put_item.assert_not_called()
+
+
 def test_count_results_returns_single_page_count():
     repository = make_repository()
 
@@ -524,6 +1002,134 @@ def test_count_results_returns_single_page_count():
     assert repository.count_results() == 13
 
     repository.table.scan.assert_called_once_with()
+
+
+def prepare_atomic_write(monkeypatch, failure=None, response=None):
+    repository = make_repository()
+    monkeypatch.setenv("FRAUD_RESULTS_TABLE", "FraudResults")
+    monkeypatch.setenv("CUSTOMER_PROFILES_TABLE", "CustomerProfiles")
+    monkeypatch.setenv("TRANSACTIONS_TABLE", "Transactions")
+    if failure is not None:
+        repository.dynamodb.meta.client.transact_write_items.side_effect = failure
+    elif response is not None:
+        repository.dynamodb.meta.client.transact_write_items.return_value = response
+    return repository
+
+
+def test_atomic_attempt_records_elapsed_time_and_reported_sdk_retries(
+    monkeypatch,
+):
+    repository = prepare_atomic_write(
+        monkeypatch,
+        response={"ResponseMetadata": {"RetryAttempts": 2}},
+    )
+    record_attempt = MagicMock()
+    monkeypatch.setattr(
+        MetricsService,
+        "atomic_persistence_attempt",
+        record_attempt,
+    )
+    clock_values = iter([10.0, 10.025])
+    monkeypatch.setattr(
+        "src.repositories.fraud_repository.perf_counter",
+        lambda: next(clock_values),
+    )
+
+    assert repository.persist_transaction_atomically(
+        result=make_fraud_result(),
+        decision=make_decision(),
+        profile=make_atomic_profile(),
+        transaction=make_atomic_transaction(),
+    ) is True
+
+    kwargs = record_attempt.call_args.kwargs
+    assert kwargs["duration_ms"] == pytest.approx(25)
+    assert kwargs["outcome"] == "Success"
+    assert kwargs["retry_attempts"] == 2
+
+
+def test_atomic_attempt_does_not_treat_missing_retry_metadata_as_zero(
+    monkeypatch,
+):
+    repository = prepare_atomic_write(monkeypatch, response={})
+    record_attempt = MagicMock()
+    monkeypatch.setattr(
+        MetricsService,
+        "atomic_persistence_attempt",
+        record_attempt,
+    )
+
+    repository.persist_transaction_atomically(
+        result=make_fraud_result(),
+        decision=make_decision(),
+        profile=make_atomic_profile(),
+        transaction=make_atomic_transaction(),
+    )
+
+    assert record_attempt.call_args.kwargs["retry_attempts"] is None
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_outcome", "returns_duplicate"),
+    [
+        (
+            transaction_cancellation_error(
+                [
+                    {"Code": "ConditionalCheckFailed"},
+                    {"Code": "None"},
+                    {"Code": "None"},
+                ]
+            ),
+            "Duplicate",
+            True,
+        ),
+        (
+            transaction_cancellation_error(
+                [
+                    {"Code": "None"},
+                    {"Code": "ConditionalCheckFailed"},
+                    {"Code": "None"},
+                ]
+            ),
+            "ProfileConflict",
+            False,
+        ),
+        (
+            ReadTimeoutError(endpoint_url="https://dynamodb.invalid"),
+            "AmbiguousTransportFailure",
+            False,
+        ),
+        (RuntimeError("unrelated failure"), "OtherFailure", False),
+    ],
+)
+def test_atomic_attempt_classifies_each_outcome_without_masking_failure(
+    monkeypatch,
+    failure,
+    expected_outcome,
+    returns_duplicate,
+):
+    repository = prepare_atomic_write(monkeypatch, failure=failure)
+    record_attempt = MagicMock()
+    monkeypatch.setattr(
+        MetricsService,
+        "atomic_persistence_attempt",
+        record_attempt,
+    )
+    operation = lambda: repository.persist_transaction_atomically(
+        result=make_fraud_result(),
+        decision=make_decision(),
+        profile=make_atomic_profile(),
+        transaction=make_atomic_transaction(),
+    )
+
+    if returns_duplicate:
+        assert operation() is False
+    else:
+        with pytest.raises(type(failure)) as raised:
+            operation()
+        assert raised.value is failure
+
+    assert record_attempt.call_args.kwargs["outcome"] == expected_outcome
 
 
 def test_count_results_paginates_all_pages():
