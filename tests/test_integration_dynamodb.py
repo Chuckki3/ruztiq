@@ -9,38 +9,18 @@ double-serialisation bug lived, so these tests exist to keep it covered.
 """
 
 from datetime import datetime, timezone
-from pathlib import Path
 from unittest.mock import patch
 
 import boto3
 import pytest
-import yaml
 
 moto = pytest.importorskip("moto")
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "infrastructure" / "template.yaml"
-
-
-class _CloudFormationLoader(yaml.SafeLoader):
-    """SafeLoader that tolerates CloudFormation short-form tags (!Ref, ...)."""
-
-
-_CloudFormationLoader.add_multi_constructor(
-    "!", lambda loader, suffix, node: None
-)
-
-
 def _table_definitions():
-    template = yaml.load(TEMPLATE.read_text(), Loader=_CloudFormationLoader)
-    for resource in template["Resources"].values():
-        if resource.get("Type") == "AWS::DynamoDB::Table":
-            props = resource["Properties"]
-            yield {
-                "TableName": props["TableName"],
-                "AttributeDefinitions": props["AttributeDefinitions"],
-                "KeySchema": props["KeySchema"],
-                "BillingMode": "PAY_PER_REQUEST",
-            }
+    """Production table definitions, resolved from infrastructure/template.yaml."""
+    from tests.cfn_template import Resolver, load_template
+
+    return Resolver(load_template()).table_definitions()
 
 
 @pytest.fixture

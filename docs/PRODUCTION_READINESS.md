@@ -8,7 +8,7 @@ so the history of this file is the history of the work.
 live transactions, and its decisions are compared with confirmed outcomes
 before any decision is enforced.
 
-**Last updated:** 2026-12-07, PR `fix/pilot-blockers-b3-b4-b5-b7`
+**Last updated:** 2026-12-07, PR `fix/b6-parameterise-resource-names`
 
 ## Summary
 
@@ -18,7 +18,7 @@ before any decision is enforced.
 | Request validation | ✅ Done; limits published in `openapi.yaml` and kept in step by tests |
 | Atomic persistence | ✅ Fixed (PR #1). Previously failed on every write against real DynamoDB |
 | Concurrency safety | ✅ Conflicts rescore (B2); velocity counts bursts in any order (B8) |
-| Deployability (staging) | ⛔ Next: B6 (parameterise table and secret names) |
+| Deployability (staging) | ✅ Code ready (B6); staging deploy plan awaiting approval (P1) |
 | Client onboarding (auth, docs) | Not started |
 | Operations (alerts, recovery) | Partial |
 | Shadow-mode pilot | Not started |
@@ -34,7 +34,7 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | B3 | Declined transactions were learned into the customer profile, so a fraudster's device, IP and location became "known" | ✅ | `fix/pilot-blockers-b3-b4-b5-b7`: declines are recorded, profile behaviour unchanged (version still advances). A repeat fraud attempt is still flagged "New Device" / "New IP Address" |
 | B4 | Validation gaps: future timestamps accepted (e.g. 2099); no length limits; `transaction_reference` accepted spaces and newlines; zero/negative `customer_id` accepted | ✅ | Same PR: >5 min future rejected; length limits on every text field; reference restricted to `A-Z a-z 0-9 _ . : / -` (max 128); `customer_id` 1..2^53−1. `tests/test_openapi_contract.py` keeps the API spec in step |
 | B5 | Synthetic batch path reachable from the production handler, and it crashed (`generate_transaction` not imported) | ✅ | Same PR: body-less invocations return HTTP 400 and run nothing; batch methods and `main.py` removed |
-| B6 | Table and secret names hardcoded, so a staging stack cannot run alongside production | ⛔ | `infrastructure/template.yaml` |
+| B6 | Table and secret names hardcoded, so a staging stack could not run alongside production | ✅ | `fix/b6-parameterise-resource-names`: `ResourceNameSuffix` parameter (empty = production), per-environment metrics namespace, authorizer reads its stack's secret, `deploy.sh staging`. Full diff of resolved production resources: 156 properties, 2 changed, both behaviour-neutral (secret referenced by ARN; namespace stays `RuztIQ`). No production table is renamed or replaced |
 | B7 | Legacy unconditional `CustomerProfileRepository.save()` could bypass version protection | ✅ | Same PR: `save()`, `CustomerProfileService.learn()` and `FraudStateService.learn_from_transaction()` removed; a guard test fails if they return |
 | B8 | Velocity counted only transactions dated at or before the one being scored, so in a burst a later-dated request that committed first was never counted by either request | ✅ | `fix/velocity-window-both-sides`: count the largest 5-minute window containing the transaction, before or after it. Out-of-order burst: before, all approved; after, each request counts every competitor committed before it, and the last 3 go to REVIEW. Sequential-traffic tests pass on both versions, so normal behaviour is unchanged |
 
@@ -42,7 +42,7 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 
 | ID | Item | Status |
 |---|---|---|
-| P1 | Isolated staging stack with synthetic data | ⏳ |
+| P1 | Isolated staging stack with synthetic data | 🔧 Plan written (`docs/STAGING_DEPLOYMENT_PLAN.md`), awaiting owner approval |
 | P2 | Authenticated end-to-end smoke test through API Gateway | ⏳ |
 | P3 | Per-client API keys (replace the single shared token) | ⏳ |
 | P4 | Alarms wired to SNS/email | ⏳ |
@@ -70,7 +70,8 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | 2026-12-07 | `chore/redact-aws-identifiers` (PR #2) | `pytest`, OpenAPI, `cfn-lint`, `bash -n deploy.sh`, GitHub CI | 329 passed; all OK |
 | 2026-12-07 | `fix/rescore-on-profile-conflict` (PR #3) | `pytest` | 331 passed, 1 expected failure (B8) |
 | 2026-12-07 | `fix/velocity-window-both-sides` (PR #4) | `pytest`, GitHub CI | 337 passed; CI passed |
-| 2026-12-07 | `fix/pilot-blockers-b3-b4-b5-b7` | `pytest`, `pyflakes`, OpenAPI, `cfn-lint` | 385 passed; lint clean; all OK |
+| 2026-12-07 | `fix/pilot-blockers-b3-b4-b5-b7` (PR #5) | `pytest`, GitHub CI | 385 passed; CI passed |
+| 2026-12-07 | `fix/b6-parameterise-resource-names` | `pytest`, `pyflakes`, `cfn-lint`, `deploy.sh` with a stub `sam`, resolved-template diff | 409 passed; all OK |
 
 `sam build` has not been run in this environment (SAM CLI not installed).
 Nothing in this tracker has been deployed to AWS.
