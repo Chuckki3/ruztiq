@@ -51,7 +51,16 @@ Use synthetic demonstration data only. Do not copy production customer data or c
 
 Creating or deploying this environment requires explicit approval.
 
-Per-client API keys (DECISIONS §15) are stored as hashes in the `ApiClients` table and issued with `scripts/manage_api_clients.py`. Until customer data is scoped per client (DECISIONS §17), give each partner its own environment.
+Per-client API keys (DECISIONS §15) are stored as hashes in the `ApiClients` table and issued with `scripts/manage_api_clients.py`.
+
+Issuing a key (the key is printed once; give it to the partner through a secure channel, never email or chat in plain text):
+
+```bash
+python3 -m venv ~/.venvs/ruztiq && ~/.venvs/ruztiq/bin/pip install boto3==1.43.62   # once
+~/.venvs/ruztiq/bin/python scripts/manage_api_clients.py --env staging create --client <client-id> --note "<label>"
+~/.venvs/ruztiq/bin/python scripts/manage_api_clients.py --env staging list
+~/.venvs/ruztiq/bin/python scripts/manage_api_clients.py --env staging revoke --key-id <key id>
+``` Until customer data is scoped per client (DECISIONS §17), give each partner its own environment.
 
 The template now supports this directly. `ResourceNameSuffix` (empty for production) scopes table names, the custom-metrics namespace is per environment, and the authorizer reads whichever secret its stack is given. `./infrastructure/deploy.sh staging` deploys stack `ruztiq-staging` with `-staging` tables and refuses any secret whose name lacks `staging`. Every item in the list above is separate per stack, and `tests/test_infrastructure_template.py` enforces it. The concrete plan is `docs/STAGING_DEPLOYMENT_PLAN.md`.
 

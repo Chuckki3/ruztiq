@@ -2,6 +2,14 @@
 """
 Manage RuztIQ per-client API keys.
 
+Needs boto3. On macOS with Homebrew Python, use a virtual environment
+outside the repository (one-time setup):
+
+    python3 -m venv ~/.venvs/ruztiq
+    ~/.venvs/ruztiq/bin/pip install boto3==1.43.62
+
+then run it with ~/.venvs/ruztiq/bin/python in place of python3 below.
+
 Run from the repository root with AWS credentials for the target account:
 
     python3 scripts/manage_api_clients.py --env staging create --client hostcap
