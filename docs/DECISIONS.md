@@ -20,7 +20,7 @@ A repeated transaction_reference must return the existing result. A duplicate mu
 
 ## 5. Protect customer profiles with optimistic concurrency
 
-Profile writes must use version conditions. New and legacy profiles require deliberate version handling. The legacy unconditional save method remains a potential mixed-writer risk and must be assessed before release.
+Profile writes must use version conditions. New and legacy profiles require deliberate version handling. The atomic commit is the only profile writer (see §13).
 
 ## 6. Bound profile-conflict retries
 
@@ -49,3 +49,17 @@ A demonstration environment must be isolated from production resources and use s
 Velocity counts the largest number of the customer's other transactions inside any single `window_minutes` window that contains the transaction being scored, whether that window falls before or after it.
 
 *Added 2026-12-07 (owner approved).* The earlier rule counted only transactions dated at or before the scored one. In a concurrent burst, a later-dated request that committed first was never counted by either request. For ordinary sequential traffic the new rule gives exactly the old count, so it adds no sensitivity to normal behaviour; it only closes the burst gap.
+
+## 12. Do not learn from declined transactions
+
+A transaction the pipeline declines is still recorded, with its fraud result and decision, but it does not update the customer's learned behaviour: device, IP address, location, merchant, payment method, amount statistics and recent-transaction list stay unchanged. The profile is still written in the same atomic transaction, so its version advances and concurrent requests stay serialised.
+
+*Added 2026-12-07 (owner approved).* Learning from declines taught the profile a fraudster's device, IP and location, so a repeat attempt looked less unfamiliar than the first.
+
+## 13. Only the atomic commit writes customer profiles
+
+Customer profiles are written only by the version-conditioned `TransactWriteItems` commit. The unconditional `CustomerProfileRepository.save()` and the `learn()` / `learn_from_transaction()` helpers that used it were removed, so no second writer can bypass version protection.
+
+## 14. The production handler scores API requests only
+
+The Lambda handler accepts API Gateway requests with a JSON body and rejects every other invocation with HTTP 400. It never generates or scores synthetic transactions; demonstration data belongs in an isolated environment.

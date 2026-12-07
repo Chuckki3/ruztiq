@@ -379,23 +379,6 @@ class CustomerProfileRepository:
             return existing_profile
 
     # ==========================================================
-    # PROFILE SAVE
-    # ==========================================================
-
-    def save(self, profile):
-        """
-        Persist the complete customer profile.
-
-        A normal PutItem is intentionally used here because the
-        service has already loaded and updated the complete profile.
-        """
-        self.table.put_item(
-            Item=self._profile_item(profile)
-        )
-
-        return profile
-
-    # ==========================================================
     # GET OR CREATE
     # ==========================================================
 

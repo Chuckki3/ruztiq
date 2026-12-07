@@ -396,8 +396,9 @@ class PipelineService:
 
         Loads the profile and the velocity-window history with
         strongly consistent reads, runs velocity and fraud analysis,
-        makes the operational decision, and applies learning to an
-        in-memory copy of the profile. Nothing is persisted here.
+        makes the operational decision, and applies learning to the
+        in-memory profile unless the decision is DECLINE. Nothing is
+        persisted here.
 
         Called once per persistence attempt. When a concurrent
         request for the same customer commits first, the caller
@@ -448,10 +449,18 @@ class PipelineService:
             velocity_result=velocity_result,
         )
 
-        updated_profile = self.fraud_state_service.learn_from_profile(
-            profile,
-            transaction,
-        )
+        # Declined transactions are recorded but not learned from, so a
+        # fraudster's device, IP, location or merchant never becomes part
+        # of the customer's "known" behaviour. The unchanged profile is
+        # still committed: its version advances, which keeps concurrent
+        # requests for the customer serialised.
+        if decision["decision"] == "DECLINE":
+            updated_profile = profile
+        else:
+            updated_profile = self.fraud_state_service.learn_from_profile(
+                profile,
+                transaction,
+            )
 
         return velocity_result, fraud_result, decision, updated_profile
 
@@ -490,68 +499,3 @@ class PipelineService:
         ):
             return None
         return remaining
-
-    # ==========================================================
-    # SYNTHETIC TRANSACTION
-    # ==========================================================
-
-    def process_generated_transaction(self):
-        """
-        Generate and process a synthetic transaction.
-
-        Used for development, testing and demonstration.
-        """
-        customer_id = (
-            self.fraud_state_service
-            .get_random_customer_id()
-        )
-
-        transaction = generate_transaction(
-            customer_id
-        )
-
-        return self.process_existing_transaction(
-            transaction
-        )
-
-    # ==========================================================
-    # BATCH PROCESSING
-    # ==========================================================
-
-    def process_batch(
-        self,
-        batch_size=100,
-    ):
-        """
-        Process a batch of synthetic transactions.
-
-        Returns the number of successfully processed
-        transactions.
-        """
-        logger.info(
-            "Processing %s transactions...",
-            batch_size,
-        )
-
-        processed = 0
-
-        for _ in range(batch_size):
-            try:
-                result = (
-                    self.process_generated_transaction()
-                )
-
-                if result:
-                    processed += 1
-
-            except Exception:
-                logger.exception(
-                    "Failed to process generated transaction."
-                )
-
-        logger.info(
-            "Successfully processed %s transactions.",
-            processed,
-        )
-
-        return processed

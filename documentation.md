@@ -64,20 +64,20 @@ Submit a JSON object with the following fields.
 
 | Field | JSON type | Required by current validator | Description |
 |---|---|---:|---|
-| `transaction_reference` | string | Yes | Unique transaction reference; also used as the idempotency key |
-| `customer_id` | integer | Yes | Customer identifier |
+| `transaction_reference` | string | Yes | Unique transaction reference and idempotency key. 1–128 characters: letters, digits, `_` `.` `:` `/` `-` |
+| `customer_id` | integer | Yes | Customer identifier; positive, at most 2^53 − 1 |
 | `amount` | number | Yes | Transaction amount; must be greater than zero |
-| `merchant_name` | string | Yes | Merchant name; must not be blank |
-| `merchant_category` | string | Yes | Merchant category; must not be blank |
+| `merchant_name` | string | Yes | Merchant name; not blank, at most 200 characters |
+| `merchant_category` | string | Yes | Merchant category; not blank, at most 100 characters |
 | `payment_method` | string | Yes | Supported values: `CARD`, `TRANSFER`, `USSD` |
-| `device_type` | string | Yes | Device type associated with the transaction |
-| `location` | string | Yes | Transaction location |
+| `device_type` | string | Yes | Device type; not blank, at most 100 characters |
+| `location` | string | Yes | Transaction location; not blank, at most 200 characters |
 | `ip_address` | string | Yes | Valid IPv4 or IPv6 address |
 | `status` | string | Yes | Supported values: `APPROVED`, `FAILED` |
-| `transaction_time` | string | No | ISO 8601 timestamp; omitted or null means current UTC time |
-| `currency` | string | No | Non-empty currency value when provided |
-| `merchant_id` | string | No | Non-empty merchant identifier when provided |
-| `device_id` | string | No | Non-empty device identifier when provided |
+| `transaction_time` | string | No | ISO 8601 timestamp, no more than 5 minutes in the future; omitted or null means current UTC time |
+| `currency` | string | No | Non-empty, at most 16 characters, when provided |
+| `merchant_id` | string | No | Non-empty, at most 128 characters, when provided |
+| `device_id` | string | No | Non-empty, at most 128 characters, when provided |
 
 The table describes the current validator and model together. In particular, `status` is required by request validation even though the Python dataclass defines a default value.
 
@@ -88,6 +88,7 @@ The table describes the current validator and model together. In particular, `st
 - A timestamp with a UTC offset is converted to UTC.
 - A timestamp without an offset is interpreted as UTC.
 - If omitted or null, the application uses the current UTC time.
+- A timestamp more than 5 minutes after the server's current time is rejected with HTTP `400`.
 - The supplied timestamp represents the transaction time used by the internal pipeline; it is not automatically replaced with the request receipt time when a valid value is supplied.
 
 Example: `2026-08-27T18:30:00+01:00` becomes `2026-08-27T17:30:00+00:00`.
@@ -102,7 +103,7 @@ The current API rejects unknown request properties, booleans supplied as `custom
 
 Status and payment-method matching is case-insensitive. Accepted values are normalized to uppercase before scoring. These stricter rules may produce HTTP `400` responses for requests that older versions accepted or handled differently. Clients should send only documented properties and valid field values. No versioning or migration policy is implied here.
 
-The validator does not enforce a strict currency format, string-length limits, or a documented list of merchant categories and device types.
+Text fields have the maximum lengths listed above, and `openapi.yaml` publishes the same limits (a test keeps the two in step). The validator does not enforce a strict currency format or a fixed list of merchant categories and device types.
 
 ## 5. Example request
 
@@ -263,7 +264,9 @@ HTTP `400`, with a JSON object containing an `error` string. Examples of current
 - `Missing required field: transaction_reference`
 - `transaction_reference must be a string`
 - `transaction_reference cannot be empty`
+- `transaction_reference must be 1-128 characters of letters, digits, '_', '.', ':', '/' or '-'`
 - `customer_id must be an integer`
+- `customer_id must be a positive integer`
 - `amount must be numeric`
 - `amount must be greater than zero`
 - `merchant_name cannot be empty`
@@ -273,6 +276,8 @@ HTTP `400`, with a JSON object containing an `error` string. Examples of current
 - `Invalid IP address`
 - `transaction_time must be a string`
 - `Invalid transaction_time`
+- `transaction_time cannot be more than 5 minutes in the future`
+- `<field> must be at most <N> characters`
 - `currency cannot be empty`
 - `merchant_id cannot be empty`
 - `device_id cannot be empty`
@@ -317,7 +322,7 @@ The template provisions those DynamoDB tables with deletion protection, point-in
 ## 13. Supported release invocation contract
 
 - This release supports the declared API Gateway `POST /score` route.
-- Batch/no-body invocation is not part of this release contract and must not be relied upon. The existing router fallback has not been removed or fixed.
+- Invocations without an API Gateway request body are rejected with HTTP `400` (`Unsupported invocation: expected an API Gateway request with a JSON body`). The former synthetic batch fallback and `main.py` runner were removed; the handler never generates or scores synthetic transactions.
 - Future batch support requires a separately approved invocation contract, implementation, and tests, plus infrastructure review if a new trigger is needed.
 - The request and response contracts here reflect the current source code reviewed for this documentation.
 - If validation behavior, model fields, decision thresholds, authentication settings, or deployment infrastructure change, update this file and `openapi.yaml` together.

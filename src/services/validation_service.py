@@ -1,4 +1,5 @@
-from datetime import datetime
+import re
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from ipaddress import ip_address
 
@@ -43,9 +44,35 @@ class ValidationService:
         "FAILED",
     })
 
-    def validate(self, payload):
+    # transaction_reference is the idempotency key, a DynamoDB key and
+    # a value written to logs, so it is limited to a safe character set.
+    TRANSACTION_REFERENCE_PATTERN = re.compile(r"[A-Za-z0-9_.:/-]{1,128}")
+
+    # Upper bounds on free-text fields keep items well inside DynamoDB's
+    # 400 KB item limit and stop oversized values reaching the profile.
+    MAX_LENGTHS = {
+        "merchant_name": 200,
+        "merchant_category": 100,
+        "device_type": 100,
+        "location": 200,
+        "ip_address": 45,
+        "currency": 16,
+        "merchant_id": 128,
+        "device_id": 128,
+    }
+
+    # Largest integer that round-trips safely through JSON clients.
+    MAX_CUSTOMER_ID = 2**53 - 1
+
+    # Tolerated client clock skew for transaction_time.
+    MAX_FUTURE_SKEW = timedelta(minutes=5)
+
+    def validate(self, payload, now=None):
         """
         Validate an incoming fraud-scoring API request.
+
+        ``now`` is the reference time for the future-timestamp check;
+        it defaults to the current UTC time and is injectable for tests.
 
         Raises:
             ValidationError: If the payload violates the API contract.
@@ -84,6 +111,15 @@ class ValidationService:
                 "transaction_reference cannot be empty"
             )
 
+        # fullmatch: re's "$" would also accept a trailing newline.
+        if not self.TRANSACTION_REFERENCE_PATTERN.fullmatch(
+            transaction_reference
+        ):
+            raise ValidationError(
+                "transaction_reference must be 1-128 characters of "
+                "letters, digits, '_', '.', ':', '/' or '-'"
+            )
+
         # customer_id.
         customer_id = payload["customer_id"]
 
@@ -93,6 +129,11 @@ class ValidationService:
         ):
             raise ValidationError(
                 "customer_id must be an integer"
+            )
+
+        if customer_id <= 0 or customer_id > self.MAX_CUSTOMER_ID:
+            raise ValidationError(
+                "customer_id must be a positive integer"
             )
 
         # amount.
@@ -207,10 +248,20 @@ class ValidationService:
                 )
 
             try:
-                datetime.fromisoformat(transaction_time)
+                parsed_time = datetime.fromisoformat(transaction_time)
             except ValueError:
                 raise ValidationError(
                     "Invalid transaction_time"
+                )
+
+            if parsed_time.tzinfo is None:
+                parsed_time = parsed_time.replace(tzinfo=timezone.utc)
+
+            reference_time = now or datetime.now(timezone.utc)
+            if parsed_time > reference_time + self.MAX_FUTURE_SKEW:
+                raise ValidationError(
+                    "transaction_time cannot be more than 5 minutes "
+                    "in the future"
                 )
 
         # Optional currency.
@@ -238,6 +289,14 @@ class ValidationService:
             if not isinstance(device_id, str) or not device_id.strip():
                 raise ValidationError(
                     "device_id cannot be empty"
+                )
+
+        # Length limits (types were checked above).
+        for field, max_length in self.MAX_LENGTHS.items():
+            value = payload.get(field)
+            if isinstance(value, str) and len(value) > max_length:
+                raise ValidationError(
+                    f"{field} must be at most {max_length} characters"
                 )
 
         return True

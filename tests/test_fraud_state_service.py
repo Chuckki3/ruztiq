@@ -51,30 +51,6 @@ def test_get_recent_transactions_delegates_to_transaction_repository():
     )
 
 
-def test_learn_from_transaction_delegates_to_profile_service():
-    transaction = MagicMock()
-    profile = MagicMock()
-    profile_service = MagicMock()
-    profile_service.learn = MagicMock(
-        return_value=profile
-    )
-    transaction_repository = MagicMock()
-
-    state_service = FraudStateService(
-        profile_service=profile_service,
-        transaction_repository=transaction_repository,
-    )
-
-    result = state_service.learn_from_transaction(
-        transaction
-    )
-
-    assert result is profile
-    profile_service.learn.assert_called_once_with(
-        transaction
-    )
-
-
 def test_persist_transaction_delegates_to_transaction_repository():
     transaction = MagicMock()
     transaction_reference = "TX-001"

@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 
 from src.services.validation_service import (
@@ -495,19 +497,128 @@ def test_multiple_unknown_properties_are_rejected_deterministically(
         validator.validate(valid_payload)
 
 
-def test_customer_id_zero_is_not_rejected_by_current_contract(
+@pytest.mark.parametrize("customer_id", [0, -1, 2**53])
+def test_customer_id_must_be_positive_and_json_safe(
     validator,
     valid_payload,
+    customer_id,
 ):
-    valid_payload["customer_id"] = 0
+    valid_payload["customer_id"] = customer_id
+
+    with pytest.raises(ValidationError, match="positive integer"):
+        validator.validate(valid_payload)
+
+
+def test_largest_json_safe_customer_id_is_accepted(validator, valid_payload):
+    valid_payload["customer_id"] = 2**53 - 1
 
     assert validator.validate(valid_payload) is True
 
 
-def test_negative_customer_id_is_not_rejected_by_current_contract(
-    validator,
-    valid_payload,
+# ----------------------------------------------------------------------
+# B4: transaction_reference character set
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reference",
+    ["API-TEST123456", "TXN_2026.12.07:001", "HOSTCAP/2026/000123", "a", "x" * 128],
+)
+def test_safe_transaction_references_are_accepted(
+    validator, valid_payload, reference
 ):
-    valid_payload["customer_id"] = -1
+    valid_payload["transaction_reference"] = reference
 
     assert validator.validate(valid_payload) is True
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "has space",
+        "trailing-newline\n",
+        "tab\there",
+        "x" * 129,
+        "\u00e9moji",
+        "semi;colon",
+        "quote'",
+    ],
+)
+def test_unsafe_transaction_references_are_rejected(
+    validator, valid_payload, reference
+):
+    valid_payload["transaction_reference"] = reference
+
+    with pytest.raises(ValidationError, match="transaction_reference must be"):
+        validator.validate(valid_payload)
+
+
+# ----------------------------------------------------------------------
+# B4: length limits
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "field,limit",
+    [
+        (field, limit)
+        for field, limit in ValidationService.MAX_LENGTHS.items()
+        if field != "ip_address"
+    ],
+)
+def test_text_fields_have_length_limits(validator, valid_payload, field, limit):
+    valid_payload[field] = "a" * limit
+    assert validator.validate(valid_payload) is True
+
+    valid_payload[field] = "a" * (limit + 1)
+    with pytest.raises(ValidationError, match=f"at most {limit}"):
+        validator.validate(valid_payload)
+
+
+# ----------------------------------------------------------------------
+# B4: future timestamps
+# ----------------------------------------------------------------------
+
+REFERENCE_NOW = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize(
+    "transaction_time",
+    [
+        "2099-01-01T00:00:00+00:00",
+        "2026-12-07T12:05:01+00:00",
+        "2026-12-07T13:05:01+01:00",
+        "2026-12-07T12:05:01",
+    ],
+)
+def test_future_transaction_time_is_rejected(
+    validator, valid_payload, transaction_time
+):
+    valid_payload["transaction_time"] = transaction_time
+
+    with pytest.raises(ValidationError, match="in the future"):
+        validator.validate(valid_payload, now=REFERENCE_NOW)
+
+
+@pytest.mark.parametrize(
+    "transaction_time",
+    [
+        "2026-12-07T12:05:00+00:00",
+        "2026-12-07T12:00:00+00:00",
+        "2026-12-07T11:00:00",
+        "2026-12-06T23:00:00-05:00",
+    ],
+)
+def test_present_and_past_transaction_times_are_accepted(
+    validator, valid_payload, transaction_time
+):
+    valid_payload["transaction_time"] = transaction_time
+
+    assert validator.validate(valid_payload, now=REFERENCE_NOW) is True
+
+
+def test_future_check_defaults_to_the_current_time(validator, valid_payload):
+    valid_payload["transaction_time"] = "2099-01-01T00:00:00+00:00"
+
+    with pytest.raises(ValidationError, match="in the future"):
+        validator.validate(valid_payload)

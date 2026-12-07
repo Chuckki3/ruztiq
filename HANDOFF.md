@@ -63,7 +63,7 @@ The atomic persistence and concurrency/error-handling implementation was reviewe
 ## Known risks
 
 1. A transport failure after DynamoDB commits can leave the caller uncertain. Retrying with the same transaction reference may recover the result, but the original response is not guaranteed.
-2. The legacy CustomerProfileRepository.save() path performs an unconditional write. A concurrent writer using it can bypass version protection.
+2. ~~The legacy CustomerProfileRepository.save() path performs an unconditional write.~~ Resolved 2026-12-07: the method and its callers were removed; profiles are written only by the atomic commit.
 3. Monitoring and alert delivery require operational verification.
 4. PITR had not accrued its full recovery window in the last recorded review, and a historical coverage gap existed.
 5. Backup existence is not proof of successful restoration.

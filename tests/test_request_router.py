@@ -1,3 +1,4 @@
+import pytest
 
 import json
 
@@ -340,3 +341,28 @@ def test_decline_api_request_returns_complete_response(
 
     mock_metrics.api_request.assert_called_once()
     mock_pipeline_instance.process_existing_transaction.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "event",
+    [{}, None, {"batch_size": 100}, {"source": "aws.events"}],
+)
+def test_invocation_without_body_is_rejected_and_runs_nothing(event):
+    """B5: the handler never generates or scores synthetic transactions."""
+    from unittest.mock import patch
+
+    from src.services.pipeline_service import PipelineService
+    from src.services.request_router import RequestRouter
+
+    with patch("src.services.request_router.MetricsService"), patch(
+        "src.services.request_router.PipelineService"
+    ) as pipeline_class:
+        router = RequestRouter()
+        response = router.handle(event)
+
+    assert response["statusCode"] == 400
+    assert "Unsupported invocation" in json.loads(response["body"])["error"]
+    pipeline = pipeline_class.return_value
+    assert pipeline.method_calls == []
+    assert not hasattr(PipelineService, "process_batch")
+    assert not hasattr(PipelineService, "process_generated_transaction")

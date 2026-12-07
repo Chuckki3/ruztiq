@@ -128,18 +128,6 @@ class FraudStateService:
     # CUSTOMER LEARNING
     # ==========================================================
 
-    def learn_from_transaction(
-        self,
-        transaction,
-    ):
-        """
-        Update the customer's behavioural state after the
-        transaction has been evaluated.
-        """
-        return self.profile_service.learn(
-            transaction
-        )
-
     def learn_from_profile(self, profile, transaction):
         """
         Apply behavioural learning to an in-memory profile.

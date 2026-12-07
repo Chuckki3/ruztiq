@@ -107,7 +107,7 @@ The SAM template and deployment wrapper are under `infrastructure/`. A deploymen
 - **Test evidence:** the latest recorded candidate result is **322 passed**. This is a release-candidate test result — not a claim that this test count is present on public `main` or that production deployment has passed release approval.
 - **Production status:** this documentation does not establish that the candidate is deployed. Existing production infrastructure and the isolated candidate must be treated as separate baselines.
 - **Hardening still in progress:** data-integrity validation, operational monitoring, recovery and rollback testing, and isolated demonstration deployment.
-- **Out of scope:** batch/no-body invocation is not part of the supported API release contract; the existing fallback is neither claimed as fixed nor removed.
+- **Out of scope:** batch/no-body invocation. The handler now rejects it with HTTP `400`; the former synthetic batch fallback was removed.
 
 ## Future integration direction
 

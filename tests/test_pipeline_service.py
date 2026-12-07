@@ -858,3 +858,30 @@ def test_duplicate_recovery_records_terminal_duplicate_workflow_outcome(
         item["MetricName"] == "LambdaRemainingTimeAtPersistenceStart"
         for item in metric_data
     )
+
+
+@pytest.mark.parametrize(
+    "outcome,learns",
+    [("APPROVE", True), ("REVIEW", True), ("DECLINE", False)],
+)
+def test_only_non_declined_transactions_are_learned(monkeypatch, outcome, learns):
+    from unittest.mock import MagicMock
+
+    repository = MagicMock()
+    repository.get_result.return_value = None
+    repository.persist_transaction_atomically.return_value = True
+    pipeline = make_pipeline(monkeypatch, make_profile(), repository)
+    pipeline.fraud_engine.evaluate = MagicMock(return_value=make_fraud_result())
+    decision = dict(make_decision(), decision=outcome)
+    pipeline.determine_decision = MagicMock(return_value=decision)
+
+    pipeline.process_existing_transaction(make_transaction())
+
+    learn = pipeline.fraud_state_service.learn_from_profile
+    assert learn.called is learns
+    # The profile is committed either way, so its version still advances.
+    repository.persist_transaction_atomically.assert_called_once()
+    committed = repository.persist_transaction_atomically.call_args.kwargs["profile"]
+    if not learns:
+        loaded = pipeline.fraud_state_service.get_existing_customer_profile.return_value
+        assert committed is loaded

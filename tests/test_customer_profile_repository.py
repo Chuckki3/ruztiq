@@ -437,37 +437,6 @@ def test_create_profile_reraises_unexpected_client_error():
         repository.create_profile(1001)
 
 
-def test_save_writes_complete_profile():
-    repository = make_repository()
-    profile = make_profile()
-
-    result = repository.save(profile)
-
-    repository.table.put_item.assert_called_once()
-
-    call_kwargs = (
-        repository.table.put_item.call_args.kwargs
-    )
-
-    assert call_kwargs["Item"] == (
-        repository._profile_item(profile)
-    )
-
-    assert result is profile
-
-
-def test_save_propagates_dynamodb_errors():
-    repository = make_repository()
-    profile = make_profile()
-
-    repository.table.put_item.side_effect = RuntimeError(
-        "DynamoDB unavailable"
-    )
-
-    with pytest.raises(RuntimeError):
-        repository.save(profile)
-
-
 def test_get_or_create_returns_existing_profile():
     repository = make_repository()
     profile = make_profile()
@@ -553,3 +522,16 @@ def test_item_to_profile_treats_missing_version_as_legacy():
     )
 
     assert profile.version is None
+
+
+def test_no_unconditional_profile_write_path_exists():
+    """B7: profiles are written only by the version-checked atomic commit."""
+    from src.profiles.customer_profile_service import CustomerProfileService
+    from src.repositories.customer_profile_repository import (
+        CustomerProfileRepository,
+    )
+    from src.services.fraud_state_service import FraudStateService
+
+    assert not hasattr(CustomerProfileRepository, "save")
+    assert not hasattr(CustomerProfileService, "learn")
+    assert not hasattr(FraudStateService, "learn_from_transaction")

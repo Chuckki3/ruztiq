@@ -53,7 +53,7 @@ Reinspect the current template. A template setting is not proof of the live AWS 
 1. Inspect all tracked and untracked changes.
 2. Run the full test suite and relevant focused tests.
 3. Review atomic duplicate handling and ambiguous transaction outcomes.
-4. Review legacy unconditional profile writes and mixed-writer risks.
+4. ~~Review legacy unconditional profile writes and mixed-writer risks.~~ Resolved: the unconditional save path was removed (see `docs/PRODUCTION_READINESS.md`, B7).
 5. Reconcile release manifests deliberately.
 6. Validate API implementation, OpenAPI contract, and documentation alignment.
 7. Build and inspect SAM artifacts.

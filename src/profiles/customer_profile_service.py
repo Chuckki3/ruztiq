@@ -219,25 +219,6 @@ class CustomerProfileService:
 
         return profile
 
-    def learn(self, transaction):
-        """
-        Preserve the existing retrieve, learn, and save interface.
-
-        This compatibility wrapper remains available to existing
-        callers. Atomic pipeline processing will use
-        learn_from_profile() instead.
-        """
-        profile = self.get_or_create(transaction.customer_id)
-
-        updated_profile = self.learn_from_profile(
-            profile,
-            transaction,
-        )
-
-        self.repository.save(updated_profile)
-
-        return updated_profile
-
     # ==========================================================
     # BEHAVIOURAL SIGNALS
     # ==========================================================
