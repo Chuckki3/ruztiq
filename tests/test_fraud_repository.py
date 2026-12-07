@@ -4,7 +4,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from botocore.exceptions import ClientError, ReadTimeoutError
-from boto3.dynamodb.types import TypeSerializer
 
 from src.models.customer_profile import CustomerProfile
 from src.models.fraud_result import FraudResult
@@ -67,14 +66,6 @@ def make_repository():
     repository.table = MagicMock()
 
     return repository
-
-
-def serialize_item(item):
-    serializer = TypeSerializer()
-    return {
-        name: serializer.serialize(value)
-        for name, value in item.items()
-    }
 
 
 def make_atomic_profile(version=3):
@@ -639,25 +630,25 @@ def test_persist_transaction_atomically_writes_three_versioned_records(
 
     fraud_action = actions[0]["Put"]
     assert fraud_action["TableName"] == "FraudResults"
-    assert fraud_action["Item"] == serialize_item(expected_fraud_result)
+    assert fraud_action["Item"] == expected_fraud_result
     assert fraud_action["ConditionExpression"] == (
         "attribute_not_exists(transaction_reference)"
     )
 
     profile_action = actions[1]["Put"]
     assert profile_action["TableName"] == "CustomerProfiles"
-    assert profile_action["Item"] == serialize_item(expected_profile)
+    assert profile_action["Item"] == expected_profile
     assert profile_action["ConditionExpression"] == "#version = :expected_version"
     assert profile_action["ExpressionAttributeNames"] == {
         "#version": "version"
     }
     assert profile_action["ExpressionAttributeValues"] == {
-        ":expected_version": {"N": "3"}
+        ":expected_version": 3
     }
 
     transaction_action = actions[2]["Put"]
     assert transaction_action["TableName"] == "Transactions"
-    assert transaction_action["Item"] == serialize_item(expected_transaction)
+    assert transaction_action["Item"] == expected_transaction
     assert profile.version == 4
 
 
@@ -681,7 +672,7 @@ def test_atomic_write_initializes_new_profile_only_when_key_is_absent(
         repository.dynamodb.meta.client.transact_write_items
         .call_args.kwargs["TransactItems"][1]["Put"]
     )
-    assert profile_action["Item"]["version"] == {"N": "1"}
+    assert profile_action["Item"]["version"] == 1
     assert profile_action["ConditionExpression"] == (
         "attribute_not_exists(customer_id)"
     )
@@ -707,7 +698,7 @@ def test_atomic_write_initializes_version_for_legacy_profile(monkeypatch):
     profile_action = repository.dynamodb.meta.client.transact_write_items.call_args.kwargs[
         "TransactItems"
     ][1]["Put"]
-    assert profile_action["Item"]["version"] == {"N": "1"}
+    assert profile_action["Item"]["version"] == 1
     assert profile_action["ConditionExpression"] == (
         "attribute_exists(customer_id) "
         "AND attribute_not_exists(#version)"
@@ -966,13 +957,13 @@ def test_repeated_successful_atomic_writes_increment_refreshed_versions_once(
     assert len(calls) == 2
     first_profile_action = calls[0].kwargs["TransactItems"][1]["Put"]
     second_profile_action = calls[1].kwargs["TransactItems"][1]["Put"]
-    assert first_profile_action["Item"]["version"] == {"N": "4"}
-    assert second_profile_action["Item"]["version"] == {"N": "5"}
+    assert first_profile_action["Item"]["version"] == 4
+    assert second_profile_action["Item"]["version"] == 5
     assert first_profile_action["ExpressionAttributeValues"] == {
-        ":expected_version": {"N": "3"}
+        ":expected_version": 3
     }
     assert second_profile_action["ExpressionAttributeValues"] == {
-        ":expected_version": {"N": "4"}
+        ":expected_version": 4
     }
 
 

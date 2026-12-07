@@ -4,9 +4,10 @@ on:
   push:
     branches:
       - main
+      - handoff/agent-ready
+  # Check every pull request, whatever branch it targets, so fixes
+  # merged into release/handoff branches are verified too.
   pull_request:
-    branches:
-      - main
 
 jobs:
   test:
@@ -27,15 +28,7 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          fi
-          pip install \
-            pytest \
-            pytest-cov \
-            pytest-mock \
-            Faker \
-            boto3
+          pip install -r requirements-dev.txt
 
       - name: Set Environment Variables
         run: |
