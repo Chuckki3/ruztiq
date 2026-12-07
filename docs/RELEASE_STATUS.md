@@ -6,7 +6,8 @@ The handoff workspace contains a candidate implementation layered over the publi
 
 - Base commit: 771184f4368937bccd80424bd345ca3a432243c0
 - Branch: handoff/agent-ready
-- Candidate changes are not yet committed.
+- Candidate changes are committed (`2e6dc4d`) and are being promoted to `main`.
+- Live progress is tracked in `docs/PRODUCTION_READINESS.md`.
 - This handoff does not authorize a production release or deployment.
 
 ## Historical verification

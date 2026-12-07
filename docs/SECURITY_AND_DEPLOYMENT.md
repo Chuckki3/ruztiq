@@ -12,12 +12,12 @@
 
 The following details describe the previously observed production environment. They are reference information, not authorization to access or change it.
 
-- AWS account: 619240106198
+- AWS account: `<AWS_ACCOUNT_ID>` (kept privately by the project owner)
 - Region: eu-west-1
 - SAM stack: sentineliq
-- API Gateway REST API: 5a6400nk92
+- API Gateway REST API: `<API_ID>`
 - API stage: Prod
-- Endpoint: https://5a6400nk92.execute-api.eu-west-1.amazonaws.com/Prod
+- Endpoint: `https://<API_ID>.execute-api.eu-west-1.amazonaws.com/Prod`
 - Scoring route: POST /score
 - Custom authorizer: RuztIQApiAuthorizer
 - DynamoDB tables: Transactions, CustomerProfiles, FraudResults

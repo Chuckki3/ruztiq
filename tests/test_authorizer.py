@@ -10,8 +10,8 @@ from src.lambda_function import authorizer
 @pytest.fixture
 def method_arn():
     return (
-        "arn:aws:execute-api:eu-west-1:619240106198:"
-        "5a6400nk92/Prod/POST/score"
+        "arn:aws:execute-api:eu-west-1:123456789012:"
+        "abcdef1234/Prod/POST/score"
     )
 
 

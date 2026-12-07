@@ -73,10 +73,10 @@ The atomic persistence and concurrency/error-handling implementation was reviewe
 ## Production reference — not deployment authorization
 
 Historical identifiers:
-- Account: 619240106198
+- Account: `<AWS_ACCOUNT_ID>` (kept privately by the project owner)
 - Region: eu-west-1
 - Stack: sentineliq
-- API: https://5a6400nk92.execute-api.eu-west-1.amazonaws.com/Prod
+- API: `https://<API_ID>.execute-api.eu-west-1.amazonaws.com/Prod` (kept privately)
 - Operation: POST /score
 - Tables: Transactions, CustomerProfiles, FraudResults
 

@@ -30,7 +30,7 @@ These outputs are related but are not interchangeable.
 
 The verified deployed endpoint is:
 
-https://5a6400nk92.execute-api.eu-west-1.amazonaws.com/Prod/score
+https://<API_ID>.execute-api.eu-west-1.amazonaws.com/Prod/score
 
 Deployment environments can differ; verify the endpoint against the relevant stack output before using this URL for another environment.
 

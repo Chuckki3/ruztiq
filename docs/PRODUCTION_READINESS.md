@@ -8,7 +8,7 @@ so the history of this file is the history of the work.
 live transactions, and its decisions are compared with confirmed outcomes
 before any decision is enforced.
 
-**Last updated:** 2026-12-07, PR `fix/atomic-write-serialization`
+**Last updated:** 2026-12-07, PR `chore/redact-aws-identifiers` (candidate promoted to `main`)
 
 ## Summary
 
@@ -16,7 +16,7 @@ before any decision is enforced.
 |---|---|
 | Core scoring logic | Working, tested |
 | Request validation | Mostly done; gaps listed in B4 |
-| Atomic persistence | **Fixed in this PR**. Previously failed on every write against real DynamoDB |
+| Atomic persistence | ✅ Fixed (PR #1). Previously failed on every write against real DynamoDB |
 | Concurrency safety | **Open**: velocity rule can be bypassed by bursts (B2) |
 | Deployability (staging) | Not started |
 | Client onboarding (auth, docs) | Not started |
@@ -29,7 +29,7 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 
 | ID | Item | Status | Evidence / PR |
 |---|---|---|---|
-| B1 | Atomic write double-serialised every attribute, so DynamoDB rejected all new transactions | ✅ | `fix/atomic-write-serialization`: 7 emulated-DynamoDB tests fail on the old code and pass on the fix |
+| B1 | Atomic write double-serialised every attribute, so DynamoDB rejected all new transactions | ✅ | PR #1: 7 emulated-DynamoDB tests fail on the old code and pass on the fix |
 | B2 | Concurrent requests for one customer are scored on stale history; on a version conflict the stale decision is kept. In a simulated burst of 8, all 8 were approved | ⛔ | Needs the decision changed to "reload and rescore" (`docs/DECISIONS.md` §6) |
 | B3 | Declined transactions are learned into the customer profile, so a fraudster's device, IP and location become "known" | ⛔ | Pipeline learns unconditionally |
 | B4 | Validation gaps: future timestamps accepted (e.g. 2099); no length limit on `location`; `transaction_reference` accepts spaces and newlines | ⛔ | Reproduced with `ValidationService` |
@@ -53,9 +53,10 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 
 | Item | Status |
 |---|---|
-| CI ran only on PRs into `main` and ignored `requirements-dev.txt` | ✅ Fixed in `fix/atomic-write-serialization` |
-| AWS account ID and production API URL are committed in public docs | ⏳ Decide whether to redact |
-| `docs/RELEASE_STATUS.md` says candidate changes are uncommitted; they are committed in `2e6dc4d` | ⏳ |
+| CI ran only on PRs into `main` and ignored `requirements-dev.txt` | ✅ Fixed in PR #1 |
+| AWS account ID, API ID and secret ARN were committed in public files | ✅ Removed from current files (`chore/redact-aws-identifiers`); values kept privately by the owner. They remain in git history, and none of them is a credential |
+| `deploy.sh` now requires `API_AUTH_SECRET_ARN` to be exported instead of reading it from `samconfig.toml` | ✅ |
+| `docs/RELEASE_STATUS.md` said candidate changes were uncommitted | ✅ Corrected |
 
 ## Verification log
 
@@ -64,7 +65,8 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | `pytest` | 322 passed (all persistence tests mocked the client) |
 | 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | Emulated-DynamoDB write | Failed: `TransactionCanceledException [TypeError x3]` |
 | 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | OpenAPI validation, `cfn-lint`, `bash -n deploy.sh` | Passed |
-| 2026-12-07 | `fix/atomic-write-serialization` | `pytest` | See the PR description |
+| 2026-12-07 | `fix/atomic-write-serialization` (PR #1) | `pytest`, GitHub CI | 329 passed; CI passed |
+| 2026-12-07 | `chore/redact-aws-identifiers` | `pytest`, OpenAPI, `cfn-lint`, `bash -n deploy.sh` | 329 passed; all OK |
 
 `sam build` has not been run in this environment (SAM CLI not installed).
 Nothing in this tracker has been deployed to AWS.

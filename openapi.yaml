@@ -27,8 +27,12 @@ info:
     idempotency semantics, and known limitations.
 
 servers:
-  - url: "https://5a6400nk92.execute-api.eu-west-1.amazonaws.com/Prod"
-    description: Production API
+  - url: "https://{apiId}.execute-api.eu-west-1.amazonaws.com/Prod"
+    description: RuztIQ API (the API ID is issued to each integration partner)
+    variables:
+      apiId:
+        default: your-api-id
+        description: API Gateway REST API ID for your RuztIQ environment
 
 tags:
   - name: Transactions
