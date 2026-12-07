@@ -1,7 +1,7 @@
 # Staging Deployment Plan (pilot step P1)
 
-**Status:** proposed, awaiting the owner's explicit approval. Nothing in
-this plan has been executed.
+**Status:** ✅ executed 2026-12-07 with the owner's approval. See
+"Execution record" at the end.
 
 This is the exact plan required by `AGENTS.md` ("AWS restrictions") and
 `docs/SECURITY_AND_DEPLOYMENT.md` before any AWS write. If anything
@@ -168,5 +168,24 @@ anything that remains.
 
 ## Approval
 
-- [ ] Owner approves this exact plan (account, region, resources, IAM,
-      cost, rollback), and who runs steps 4–5.
+- [x] Owner approved this plan on 2026-12-07 and ran steps 1–5 on their
+      Mac, with each step's output reviewed.
+
+## Execution record (2026-12-07)
+
+| Step | Result |
+|---|---|
+| 1 Identity | Account matched the owner's private note; region `eu-west-1` |
+| 2 Checks | `main` @ `5ad16e4` (CI green); `sam build` succeeded locally |
+| 3 Free names | Stack, secret and all three `-staging` tables did not exist |
+| 4 Secret | `ruztiq/staging/api/auth` created with a new random token (never printed) |
+| 5 Deploy | Change set: 17 resources, every row `+ Add` on `ruztiq-staging`, none Modify, Remove or Replace. `CREATE_COMPLETE` |
+| Production check | `sentineliq` still `UPDATE_COMPLETE`, last updated 2026-09-24; production tables unchanged |
+| P2 smoke test | 6/6 passed (see `docs/PRODUCTION_READINESS.md`) |
+
+Deviation: `./infrastructure/deploy.sh` was not executable in git, so step 5
+ran as `bash infrastructure/deploy.sh staging`. Fixed afterwards; a test now
+checks the executable bit.
+
+The staging endpoint and secret ARN are kept in the owner's private note,
+not in this repository.
