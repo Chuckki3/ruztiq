@@ -50,7 +50,7 @@ Preserve and test:
 2. Fraud result, customer profile, and transaction record are persisted atomically.
 3. Duplicate transactions do not learn or persist a second time.
 4. Customer profile updates use optimistic version conditions.
-5. Profile conflicts reload consistently and reapply learning without rescoring.
+5. Profile conflicts reload the profile and velocity history consistently, then rescore and reapply learning, so the committed decision reflects transactions committed by concurrent requests (approved by the owner 2026-12-07).
 6. Duplicate winner reads are strongly consistent.
 7. Malformed AWS errors do not mask original exceptions.
 8. Metrics failures do not change persistence outcomes.

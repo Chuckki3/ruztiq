@@ -104,6 +104,7 @@ class FraudStateService:
         customer_id,
         transaction_time,
         window_minutes,
+        consistent_read=False,
     ):
         """
         Retrieve historical transactions for velocity analysis.
@@ -111,11 +112,14 @@ class FraudStateService:
         The current transaction is not persisted until after fraud
         evaluation, so this history represents prior activity.
         """
-        return self.transaction_repository.get_recent_transactions(
-            customer_id=customer_id,
-            transaction_time=transaction_time,
-            window_minutes=window_minutes,
-        )
+        kwargs = {
+            "customer_id": customer_id,
+            "transaction_time": transaction_time,
+            "window_minutes": window_minutes,
+        }
+        if consistent_read:
+            kwargs["consistent_read"] = True
+        return self.transaction_repository.get_recent_transactions(**kwargs)
 
     # ==========================================================
     # CUSTOMER LEARNING

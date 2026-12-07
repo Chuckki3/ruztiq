@@ -28,7 +28,7 @@ transaction_reference is the idempotency key.
 
 A successful new transaction writes all three records in one DynamoDB transaction. A duplicate request must return the previously persisted result and must not learn from or persist the transaction again.
 
-Customer profile updates use optimistic version checks. A profile conflict triggers a strongly consistent reload and a bounded retry, without rescoring against stale state. The pipeline allows up to four attempts.
+Customer profile updates use optimistic version checks. A profile conflict means another request for the same customer committed first. The pipeline reloads the profile and velocity history with strongly consistent reads, rescores the transaction against that fresh state, and retries within the bound. Velocity history is always read with strong consistency. The pipeline allows up to four attempts.
 
 When a duplicate-write conflict occurs, the winning fraud result must be read consistently before it is returned.
 

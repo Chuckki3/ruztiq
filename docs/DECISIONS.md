@@ -24,7 +24,9 @@ Profile writes must use version conditions. New and legacy profiles require deli
 
 ## 6. Bound profile-conflict retries
 
-On a profile version conflict, reload the profile consistently and retry within the existing bounded attempt policy. Do not silently rescore using stale profile state.
+On a profile version conflict, reload the profile and velocity history with strongly consistent reads, rescore the transaction against that fresh state, reapply learning, and retry within the existing bounded attempt policy. Never commit a decision computed from state that a concurrent request has since changed.
+
+*Revised 2026-12-07 (owner approved).* The earlier rule reloaded the profile but kept the original decision. Under a concurrent burst, every request was scored against the same empty history and approved, bypassing the velocity rule. Rescoring costs at most one extra evaluation per conflict.
 
 ## 7. Treat ambiguous write outcomes carefully
 

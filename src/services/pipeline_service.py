@@ -205,74 +205,15 @@ class PipelineService:
             )
 
         # ======================================================
-        # 2. LOAD EXISTING CUSTOMER PROFILE
+        # 2-7. LOAD CURRENT STATE, SCORE, DECIDE, LEARN
         # ======================================================
 
-        profile = self.fraud_state_service.get_existing_customer_profile(
-            transaction.customer_id,
-            consistent_read=True,
-        )
-
-        if profile is None:
-            profile = CustomerProfile(
-                customer_id=int(transaction.customer_id),
-                version=0,
-            )
-
-        # ======================================================
-        # 3. RETRIEVE RECENT TRANSACTION HISTORY
-        # ======================================================
-
-        transaction_history = (
-            self.fraud_state_service.get_recent_transactions(
-                customer_id=transaction.customer_id,
-                transaction_time=(
-                    transaction.transaction_time
-                ),
-                window_minutes=(
-                    self.velocity_engine.window_minutes
-                ),
-            )
-        )
-
-        # ======================================================
-        # 4. VELOCITY ANALYSIS
-        # ======================================================
-
-        velocity_result = self.velocity_engine.score(
-            transaction_time=(
-                transaction.transaction_time
-            ),
-            transaction_history=transaction_history,
-        )
-
-        # ======================================================
-        # 5. FRAUD / BEHAVIOURAL ANALYSIS
-        # ======================================================
-
-        fraud_result = self.fraud_engine.evaluate(
-            transaction,
-            profile,
-            velocity_result=velocity_result,
-        )
-
-        # ======================================================
-        # 6. OPERATIONAL TRANSACTION DECISION
-        # ======================================================
-
-        decision = self.determine_decision(
-            fraud_result=fraud_result,
-            velocity_result=velocity_result,
-        )
-
-        # ======================================================
-        # 7. LEARN IN MEMORY AFTER EVALUATION
-        # ======================================================
-
-        updated_profile = self.fraud_state_service.learn_from_profile(
-            profile,
-            transaction,
-        )
+        (
+            velocity_result,
+            fraud_result,
+            decision,
+            updated_profile,
+        ) = self._evaluate_against_current_state(transaction)
 
         # ======================================================
         # 8. ATOMIC PERSISTENCE WITH PROFILE VERSION RETRIES
@@ -303,21 +244,18 @@ class PipelineService:
                         if attempt == max_persistence_attempts - 1:
                             raise
 
+                        # Another request for this customer committed
+                        # first. Its transaction is now part of this
+                        # customer's history, so the decision computed
+                        # above is stale: reload profile and history
+                        # with strongly consistent reads and score again.
                         failure_stage = "ProfileConflictRecovery"
-                        profile = self.fraud_state_service.get_existing_customer_profile(
-                            transaction.customer_id,
-                            consistent_read=True,
-                        )
-                        if profile is None:
-                            profile = CustomerProfile(
-                                customer_id=int(transaction.customer_id),
-                                version=0,
-                            )
-
-                        updated_profile = self.fraud_state_service.learn_from_profile(
-                            profile,
-                            transaction,
-                        )
+                        (
+                            velocity_result,
+                            fraud_result,
+                            decision,
+                            updated_profile,
+                        ) = self._evaluate_against_current_state(transaction)
                         application_retries += 1
                         failure_stage = "Transaction"
                         continue
@@ -451,6 +389,68 @@ class PipelineService:
             "fraud_result": fraud_result,
             "decision": decision,
         }
+
+    def _evaluate_against_current_state(self, transaction):
+        """
+        Score a transaction against the customer's current state.
+
+        Loads the profile and the velocity-window history with
+        strongly consistent reads, runs velocity and fraud analysis,
+        makes the operational decision, and applies learning to an
+        in-memory copy of the profile. Nothing is persisted here.
+
+        Called once per persistence attempt. When a concurrent
+        request for the same customer commits first, the caller
+        invokes this again so the decision reflects that request's
+        transaction instead of the stale state read earlier.
+
+        Returns:
+            (velocity_result, fraud_result, decision, updated_profile)
+        """
+        profile = self.fraud_state_service.get_existing_customer_profile(
+            transaction.customer_id,
+            consistent_read=True,
+        )
+
+        if profile is None:
+            profile = CustomerProfile(
+                customer_id=int(transaction.customer_id),
+                version=0,
+            )
+
+        transaction_history = (
+            self.fraud_state_service.get_recent_transactions(
+                customer_id=transaction.customer_id,
+                transaction_time=transaction.transaction_time,
+                window_minutes=self.velocity_engine.window_minutes,
+                consistent_read=True,
+            )
+        )
+
+        velocity_result = self.velocity_engine.score(
+            transaction_time=transaction.transaction_time,
+            transaction_history=transaction_history,
+        )
+
+        # Fraud analysis uses the profile as it was before this
+        # transaction; learning is applied afterwards.
+        fraud_result = self.fraud_engine.evaluate(
+            transaction,
+            profile,
+            velocity_result=velocity_result,
+        )
+
+        decision = self.determine_decision(
+            fraud_result=fraud_result,
+            velocity_result=velocity_result,
+        )
+
+        updated_profile = self.fraud_state_service.learn_from_profile(
+            profile,
+            transaction,
+        )
+
+        return velocity_result, fraud_result, decision, updated_profile
 
     @staticmethod
     def _is_profile_version_conflict(exc):

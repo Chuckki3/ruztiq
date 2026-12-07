@@ -259,3 +259,132 @@ def test_stale_profile_version_is_rejected_by_dynamodb(dynamodb):
     assert PipelineService._is_profile_version_conflict(raised.value)
     assert count(dynamodb, "FraudResults") == 1
     assert count(dynamodb, "Transactions") == 1
+
+
+# ----------------------------------------------------------------------
+# Concurrency
+# ----------------------------------------------------------------------
+
+
+def _run_interleaved_burst(burst_size, timestamp_for):
+    """
+    Forced worst-case interleaving: each request loads and scores state,
+    then a competing request for the same customer runs to completion
+    before the first can commit. Returns (results, commit_order).
+
+    moto is not thread-safe, so the interleaving is driven by recursion
+    rather than threads. DynamoDB provides the isolation in production.
+    """
+    from src.repositories.fraud_repository import FraudRepository
+    from src.services.pipeline_service import PipelineService
+
+    commit_order = []
+    results = {}
+    interrupted = set()
+    original_persist = FraudRepository.persist_transaction_atomically
+
+    def persist_with_competitor(self, **kwargs):
+        index = int(kwargs["transaction"].transaction_reference.rsplit("-", 1)[1])
+        if index not in interrupted and index + 1 < burst_size:
+            interrupted.add(index)
+            score(index + 1)
+        stored = original_persist(self, **kwargs)
+        if stored:
+            commit_order.append(index)
+        return stored
+
+    def score(index):
+        results[index] = PipelineService().process_existing_transaction(
+            make_transaction(
+                reference=f"BURST-{index}",
+                transaction_time=timestamp_for(index),
+            )
+        )
+
+    with patch.object(
+        FraudRepository, "persist_transaction_atomically", persist_with_competitor
+    ):
+        score(0)
+
+    return results, commit_order
+
+
+def test_concurrent_burst_is_rescored_and_trips_velocity(dynamodb):
+    """
+    Worst-case interleaving, forced deterministically: each request loads
+    and scores customer state, then, before it can commit, a competing
+    request for the same customer runs to completion.
+
+    Without rescoring, every request in the burst was scored against the
+    same empty history and approved. With rescoring, a request that loses
+    the profile-version race reloads state that includes the winner's
+    transaction and is scored again, so the velocity rule sees the burst.
+
+    All requests carry the same timestamp, as happens when a burst arrives
+    within one second and timestamps have second precision.
+    """
+    from src.services.pipeline_service import PipelineService
+
+    burst_size = 8
+    burst_time = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
+    results, commit_order = _run_interleaved_burst(
+        burst_size, lambda index: burst_time
+    )
+
+    assert len(results) == burst_size
+    assert count(dynamodb, "FraudResults") == burst_size
+    assert count(dynamodb, "Transactions") == burst_size
+    profile = raw_item(dynamodb, "CustomerProfiles", {"customer_id": {"N": "1001"}})
+    assert profile["version"] == {"N": str(burst_size)}
+    assert profile["total_transactions"] == {"N": str(burst_size)}
+
+    # The innermost request committed first; every other request lost
+    # the race once and was rescored after its competitors committed.
+    assert commit_order == list(reversed(range(burst_size)))
+
+    # Each committed decision reflects every transaction committed
+    # before it: the velocity window grows 0, 1, 2, ...
+    seen = [results[i]["velocity"]["recent_transactions"] for i in commit_order]
+    assert seen == list(range(burst_size))
+
+    # Requests that saw at least the threshold of prior transactions are
+    # flagged and not approved.
+    threshold = PipelineService().velocity_engine.transaction_threshold
+    for i in commit_order:
+        decision = results[i]["decision"]
+        expected_violation = results[i]["velocity"]["recent_transactions"] >= threshold
+        assert decision["velocity_violation"] is expected_violation, i
+        if expected_violation:
+            assert decision["decision"] != "APPROVE", i
+    assert any(results[i]["decision"]["velocity_violation"] for i in commit_order)
+
+    # The stored decision matches the one returned to the caller.
+    for i in commit_order:
+        stored = raw_item(
+            dynamodb, "FraudResults", {"transaction_reference": {"S": f"BURST-{i}"}}
+        )
+        assert stored["decision"] == {"S": results[i]["decision"]["decision"]}
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Known gap B8 (docs/PRODUCTION_READINESS.md): the velocity window "
+        "counts only transactions dated at or before the one being scored, "
+        "so a competitor with a later timestamp that commits first is never "
+        "counted by either request. Remove this marker when B8 is fixed."
+    ),
+)
+def test_concurrent_burst_with_out_of_order_timestamps_trips_velocity(dynamodb):
+    from src.services.pipeline_service import PipelineService
+
+    burst_size = 8
+    results, commit_order = _run_interleaved_burst(
+        burst_size,
+        lambda index: datetime(2026, 12, 7, 12, 0, index, tzinfo=timezone.utc),
+    )
+
+    assert len(commit_order) == burst_size
+    threshold = PipelineService().velocity_engine.transaction_threshold
+    assert threshold < burst_size
+    assert any(results[i]["decision"]["velocity_violation"] for i in commit_order)
