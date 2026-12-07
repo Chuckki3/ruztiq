@@ -63,3 +63,19 @@ Customer profiles are written only by the version-conditioned `TransactWriteItem
 ## 14. The production handler scores API requests only
 
 The Lambda handler accepts API Gateway requests with a JSON body and rejects every other invocation with HTTP 400. It never generates or scores synthetic transactions; demonstration data belongs in an isolated environment.
+
+## 15. Per-client API keys
+
+Each integrating client gets its own API key, `rzq_<key id>_<secret>`. Only a SHA-256 hash of the secret is stored, in the `ApiClients` DynamoDB table; keys carry at least 192 bits of randomness, so a fast hash is appropriate. The authorizer identifies the client and passes `client_id` to the backend, which records it on the fraud result and transaction. Clients can hold several active keys for rotation, and keys are managed with `scripts/manage_api_clients.py`.
+
+The legacy shared token stays accepted while `AllowLegacySharedToken` is `true` (the default), so deploying keys does not lock out existing callers. It is recorded as client `legacy`.
+
+*Added 2026-12-07 (owner approved, pilot step P3).* Uses only DynamoDB and Lambda; no new services or recurring costs beyond on-demand reads.
+
+## 16. A transaction reference belongs to the client that first used it
+
+If a different client sends an already-stored `transaction_reference`, the API returns HTTP 409 and does not reveal the stored result. Results written before per-client keys belong to `legacy`.
+
+## 17. One environment per partner until data is tenant-scoped
+
+Customer profiles and velocity history are keyed by `customer_id` alone. Two partners sending the same `customer_id` to one environment would share profile history. Until profiles are scoped per client (tracker item P8), each partner gets its own environment (`ResourceNameSuffix`, see B6).

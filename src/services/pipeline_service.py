@@ -14,6 +14,18 @@ from src.services.metrics_service import MetricsService
 logger = logging.getLogger(__name__)
 
 
+# Client identity for the legacy shared token and for records written
+# before per-client API keys existed.
+LEGACY_CLIENT_ID = "legacy"
+
+
+class ReferenceOwnedByAnotherClientError(Exception):
+    """
+    The transaction_reference was already used by a different API
+    client. Its stored result must not be returned to this caller.
+    """
+
+
 class PipelineService:
     """
     Coordinates the RuztIQ fraud detection pipeline.
@@ -140,7 +152,25 @@ class PipelineService:
 
         Duplicate requests must not mutate customer state or
         persist the transaction again.
+
+        A reference belongs to the client that first used it. Another
+        client reusing it gets ReferenceOwnedByAnotherClientError, not
+        the stored result, so one client can never read another's
+        decision by guessing references.
         """
+        owner = existing_result.get("client_id") or LEGACY_CLIENT_ID
+        caller = getattr(transaction, "client_id", None) or LEGACY_CLIENT_ID
+        if owner != caller:
+            logger.warning(
+                "Reference reuse across clients rejected | "
+                "Reference=%s | Caller=%s",
+                transaction.transaction_reference,
+                caller,
+            )
+            raise ReferenceOwnedByAnotherClientError(
+                transaction.transaction_reference
+            )
+
         fraud_result = existing_result["fraud_result"]
         decision = existing_result["decision"]
 

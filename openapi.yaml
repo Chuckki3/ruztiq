@@ -176,6 +176,18 @@ paths:
             The exact status and response body depend on API Gateway
             configuration and the authorization failure scenario.
 
+        '409':
+          description: |
+            The transaction_reference was already used by a different API
+            client. The stored result is not returned. Use a unique
+            reference for every transaction.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                error: transaction_reference has already been used; send a unique reference
+
         '429':
           description: |
             API Gateway may reject requests that exceed configured
@@ -204,16 +216,19 @@ components:
     BearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: API token
+      bearerFormat: rzq_<key id>_<secret>
       description: |
         Send an Authorization header with the value:
 
-        Bearer <token>
+        Bearer <api key>
 
-        The Lambda REQUEST authorizer validates the supplied token against
-        a token stored in AWS Secrets Manager.
+        Each client is issued its own API key (rzq_<16 hex key id>_<secret>).
+        The Lambda REQUEST authorizer checks it against a hashed record in
+        the ApiClients table and records the client on stored results. The
+        legacy shared token is accepted while AllowLegacySharedToken is
+        "true".
 
-        API Gateway controls the final HTTP response for rejected credentials.
+        A missing header returns 401; a rejected key returns 403.
 
   schemas:
     TransactionRequest:

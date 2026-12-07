@@ -306,6 +306,8 @@ class FraudRepository:
                     item,
                     fraud_result,
                 ),
+                # None for records written before per-client keys.
+                "client_id": item.get("client_id"),
             }
 
         except Exception:
@@ -544,6 +546,9 @@ class FraudRepository:
             result,
             decision,
         )
+        client_id = getattr(transaction, "client_id", None)
+        if client_id:
+            fraud_item["client_id"] = str(client_id)
         transaction_item = TransactionRepository._transaction_item(
             transaction
         )

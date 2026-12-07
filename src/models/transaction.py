@@ -20,6 +20,9 @@ class Transaction:
     location: str
     ip_address: str
     status: str = "APPROVED"
+    # Set from the API authorizer's context, never from the request
+    # body (the validator rejects unknown fields).
+    client_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """

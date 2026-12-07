@@ -37,10 +37,10 @@ flowchart LR
 | Component | Responsibility |
 |---|---|
 | API Gateway | Exposes the authenticated `POST /score` route and configured throttling |
-| Lambda authorizer | Validates a Bearer token against a Secrets Manager secret |
+| Lambda authorizer | Validates per-client API keys (hashed in DynamoDB) or the legacy Secrets Manager token, and identifies the client |
 | Fraud detection Lambda | Validates and converts requests, orchestrates history lookup, scoring, decisioning and persistence |
 | DynamoDB | Stores transaction history, customer profiles and fraud-result/decision snapshots |
-| Secrets Manager | Holds the API authentication credential |
+| Secrets Manager | Holds the legacy shared API token |
 | CloudWatch | Receives application logs, Lambda/API alarms and RuztIQ custom metrics |
 
 ## Processing and data integrity
@@ -62,7 +62,7 @@ The supported release route is API Gateway `POST /score`. Requests use JSON and 
 | Runtime | Python 3.11 on AWS Lambda |
 | API | Amazon API Gateway REST API |
 | Persistence | Amazon DynamoDB, on-demand tables, conditional transactional writes |
-| Authentication | Lambda REQUEST authorizer and AWS Secrets Manager |
+| Authentication | Lambda REQUEST authorizer: per-client API keys (`ApiClients` table) and the legacy Secrets Manager token |
 | Observability | Amazon CloudWatch logs, alarms and custom metrics |
 | Packaging | AWS SAM custom Makefile build with pinned runtime dependencies |
 | Tests | pytest unit and integration-boundary tests with AWS clients mocked |

@@ -36,27 +36,31 @@ Deployment environments can differ; verify the endpoint against the relevant sta
 
 ## 3. Authentication
 
-Supply the API credential in the HTTP `Authorization` header:
+Supply your API key in the HTTP `Authorization` header:
 
-`Authorization: Bearer <token>`
+`Authorization: Bearer <api key>`
 
-The AWS Lambda REQUEST authorizer:
+### Per-client API keys
 
-1. Reads the `Authorization` header without regard to header-name casing.
-2. Extracts a case-insensitive `Bearer` scheme and token.
-3. Retrieves the expected token from AWS Secrets Manager.
-4. Compares the supplied token with the expected token using `hmac.compare_digest`.
-5. Returns an API Gateway Allow or Deny policy.
+Each integrating client is issued its own key, in the form
+`rzq_<16 hex key id>_<secret>`. The Lambda REQUEST authorizer:
 
-The secret's `SecretString` is expected to contain JSON with a non-empty string property named `token`, for example:
+1. Reads the `Authorization` header (header-name casing ignored) and a case-insensitive `Bearer` scheme.
+2. For a key in the `rzq_` format, looks up the key id in the `ApiClients` table with a strongly consistent read.
+3. Allows the request only if the key exists, its status is `active`, and the SHA-256 hash of the secret matches the stored hash (`hmac.compare_digest`).
+4. Passes the client's id to the scoring Lambda (`requestContext.authorizer.client_id`), which records it on the fraud result and transaction.
 
-    {
-      "token": "<configured-token>"
-    }
+Only the hash of each secret is stored; a key is shown once when issued and cannot be recovered. A client can hold several active keys, which allows rotation: issue a new key, switch callers over, then revoke the old one. Keys are issued, listed and revoked with `scripts/manage_api_clients.py`.
 
-**Deployment configuration note:** the authorizer code defaults to the secret name `sentineliq/api/auth`. The infrastructure template also sets `API_AUTH_SECRET_NAME` to that value and grants access to the secret identified by the `ApiAuthSecretArn` parameter. Ensure the name and ARN refer to the same secret in the target environment.
+API Gateway caches authorizer decisions for up to 5 minutes per `Authorization` value, so a revoked key may keep working for that long.
 
-The authorizer returns an IAM policy, not an application-level JSON error. On the deployed endpoint, a request with the `Authorization` header omitted was verified to return HTTP `401` with `{"message":"Unauthorized"}`. This confirms the missing-header case only; do not assume that every invalid token, secret lookup failure, or authorizer error returns the same status and body.
+### Legacy shared token
+
+The original single token in AWS Secrets Manager (`SecretString` JSON with a non-empty `token` property) is still accepted while the stack parameter `AllowLegacySharedToken` is `true` (the default). Callers using it are recorded as client `legacy`. Set the parameter to `false` once every caller has a per-client key. A key in the `rzq_` format is never checked against the legacy token.
+
+### Responses for rejected credentials
+
+The authorizer returns an IAM policy, not an application-level JSON error. Verified on the deployed staging API (2026-12-07): a missing `Authorization` header returns HTTP `401` with `{"message":"Unauthorized"}`, and a rejected token returns HTTP `403` (explicit deny).
 
 ## 4. Request body
 
@@ -236,6 +240,8 @@ The transaction-history query follows every DynamoDB query page for the requeste
 
 A duplicate request normally follows the same HTTP `200` response structure; there is no documented `duplicate` flag in the response.
 
+A reference belongs to the client that first used it. If a **different** client sends a reference that is already stored, the API returns HTTP `409` and does not reveal the stored result. Results stored before per-client keys existed belong to client `legacy`.
+
 The implementation does not compare the new payload with the payload that originally used the reference. Clients should therefore use a stable, unique reference for each logical transaction and should not reuse it for a different transaction.
 
 The fraud-result conditional write is the duplicate guard. DynamoDB commits or rejects the fraud result, customer profile, and transaction record together; metric publication is separate.
@@ -286,13 +292,21 @@ The first encountered validation failure is returned; this is not a comprehensiv
 
 ### Authentication failure
 
-The deployed endpoint was tested with the `Authorization` header omitted and returned HTTP `401`:
+Missing `Authorization` header: HTTP `401`:
 
     {
       "message": "Unauthorized"
     }
 
-This is verified for a missing header only. The authorizer returns a Deny policy for rejected credentials, but the client-visible status and body for invalid tokens or authorizer/secret failures must be verified separately against the deployed API Gateway configuration.
+Rejected key or token (unknown, revoked, wrong secret, or legacy token when disabled): HTTP `403` (explicit deny). Both verified on the deployed staging API on 2026-12-07.
+
+### Reference used by another client
+
+HTTP `409`:
+
+    {
+      "error": "transaction_reference has already been used; send a unique reference"
+    }
 
 ### Unexpected processing failure
 

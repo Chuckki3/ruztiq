@@ -68,7 +68,7 @@ class TransactionRepository:
             transaction.transaction_time
         )
 
-        return {
+        item = {
             "customer_id": int(transaction.customer_id),
             "transaction_key": cls._transaction_key(
                 transaction_time,
@@ -89,6 +89,12 @@ class TransactionRepository:
             "ip_address": transaction.ip_address,
             "status": transaction.status,
         }
+
+        client_id = getattr(transaction, "client_id", None)
+        if client_id:
+            item["client_id"] = str(client_id)
+
+        return item
 
     @staticmethod
     def _parse_datetime(value):

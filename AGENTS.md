@@ -58,6 +58,8 @@ Preserve and test:
 10. Declined transactions are recorded but never learned into the customer profile.
 11. Customer profiles are written only by the version-conditioned atomic commit.
 12. The handler never generates or scores synthetic transactions.
+13. client_id comes only from the authorizer context, never the request body, and a stored result is returned only to the client that created it.
+14. Only hashes of API key secrets are stored; plain keys are shown once at issue and never logged.
 
 ## Verification
 

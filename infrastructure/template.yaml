@@ -28,6 +28,15 @@ Parameters:
       FraudResults, because renaming a table makes CloudFormation
       replace it.
 
+  AllowLegacySharedToken:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: >
+      Whether the authorizer still accepts the single shared token in
+      Secrets Manager. Keep "true" until every caller uses a per-client
+      key (stored in the ApiClients table), then set "false".
+
 Conditions:
   IsProduction: !Equals [!Ref ResourceNameSuffix, ""]
 
@@ -119,6 +128,31 @@ Resources:
         - Key: Component
           Value: FraudResults
 
+  # Per-client API keys: key_id -> client_id, SHA-256 of the secret,
+  # status. Plain keys are never stored. Managed with
+  # scripts/manage_api_clients.py.
+  ApiClientsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "ApiClients${ResourceNameSuffix}"
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: key_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: key_id
+          KeyType: HASH
+      Tags:
+        - Key: Project
+          Value: RuztIQ
+        - Key: Component
+          Value: ApiClients
+
   RuztIQApiAuthorizerFunction:
     Type: AWS::Serverless::Function
     Metadata:
@@ -137,12 +171,20 @@ Resources:
                 - secretsmanager:GetSecretValue
               Resource:
                 - !Ref ApiAuthSecretArn
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource:
+                - !GetAtt ApiClientsTable.Arn
       Environment:
         Variables:
           AWS_REGION_NAME: !Ref AWS::Region
           # Secrets Manager accepts the ARN as SecretId, so the secret the
           # authorizer reads is always the one its IAM policy allows.
           API_AUTH_SECRET_NAME: !Ref ApiAuthSecretArn
+          API_CLIENTS_TABLE: !Ref ApiClientsTable
+          ALLOW_LEGACY_TOKEN: !Ref AllowLegacySharedToken
 
   FraudDetectionFunction:
     Type: AWS::Serverless::Function
@@ -280,6 +322,10 @@ Resources:
       TreatMissingData: notBreaching
 
 Outputs:
+  ApiClientsTableName:
+    Description: RuztIQ per-client API keys DynamoDB table
+    Value: !Ref ApiClientsTable
+
   ApiEndpoint:
     Description: RuztIQ Fraud Detection API Endpoint
     Value:
