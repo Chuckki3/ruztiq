@@ -326,3 +326,105 @@ def test_legacy_shared_token_stays_enabled_by_default(template):
     parameter = template["Parameters"]["AllowLegacySharedToken"]
     assert parameter["Default"] == "true"
     assert parameter["AllowedValues"] == ["true", "false"]
+
+
+# ----------------------------------------------------------------------
+# Alarm notifications (P4)
+# ----------------------------------------------------------------------
+
+
+def alarms(template):
+    return {
+        logical_id: resource["Properties"]
+        for logical_id, resource in template["Resources"].items()
+        if resource["Type"] == "AWS::CloudWatch::Alarm"
+    }
+
+
+def test_every_alarm_notifies_on_alarm_and_recovery(template):
+    found = alarms(template)
+
+    assert len(found) == 6
+    for logical_id, properties in found.items():
+        assert properties["AlarmActions"] == [Intrinsic("Ref", "AlarmTopic")], logical_id
+        assert properties["OKActions"] == [Intrinsic("Ref", "AlarmTopic")], logical_id
+
+
+def test_both_lambdas_have_error_alarms(template):
+    watched = {
+        properties["Dimensions"][0]["Value"]
+        for properties in alarms(template).values()
+        if properties["Namespace"] == "AWS/Lambda" and properties["MetricName"] == "Errors"
+    }
+    assert watched == {
+        Intrinsic("Ref", "FraudDetectionFunction"),
+        Intrinsic("Ref", "RuztIQApiAuthorizerFunction"),
+    }
+
+
+def test_email_subscription_exists_only_when_an_address_is_given(template):
+    subscription = template["Resources"]["AlarmEmailSubscription"]
+    assert subscription["Condition"] == "HasAlarmEmail"
+    assert subscription["Properties"]["Protocol"] == "email"
+
+    assert Resolver(template).conditions["HasAlarmEmail"] is False
+    with_email = Resolver(template, {"AlarmEmail": "ops@example.com"})
+    assert with_email.conditions["HasAlarmEmail"] is True
+    # Production keeps its existing condition regardless of the email.
+    assert with_email.conditions["IsProduction"] is True
+
+
+@pytest.mark.parametrize(
+    "value,valid",
+    [
+        ("", True),
+        ("ops@example.com", True),
+        ("first.last+ruztiq@hostcap.io", True),
+        ("not-an-email", False),
+        ("two@addresses.com,three@x.com", False),
+        ("has space@example.com", False),
+    ],
+)
+def test_alarm_email_pattern(template, value, valid):
+    import re
+
+    pattern = template["Parameters"]["AlarmEmail"]["AllowedPattern"]
+    assert bool(re.fullmatch(pattern, value)) is valid
+
+
+def test_no_email_address_is_committed():
+    import re
+
+    tracked = subprocess.run(
+        ["git", "ls-files", "infrastructure"], capture_output=True, text=True, cwd=ROOT
+    ).stdout.split()
+    for name in tracked or ["infrastructure/template.yaml", "infrastructure/samconfig.toml"]:
+        text = (ROOT / name).read_text(errors="ignore")
+        assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text.replace("ops@example.com", "")), name
+
+
+def test_deploy_passes_alarm_email_when_set(fake_sam):
+    bin_dir, log = fake_sam
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "HOME": os.environ.get("HOME", "/tmp"),
+        "API_AUTH_SECRET_ARN": STAGING_SECRET,
+        "ALARM_EMAIL": "ops@example.com",
+    }
+    result = subprocess.run(
+        ["bash", str(ROOT / "infrastructure" / "deploy.sh"), "staging"],
+        env=env, capture_output=True, text=True, cwd=ROOT,
+    )
+
+    assert result.returncode == 0, result.stderr
+    deploy = next(call for call in log.read_text().splitlines() if call.startswith("deploy"))
+    assert "AlarmEmail=ops@example.com" in deploy
+
+
+def test_deploy_warns_when_alarm_email_missing(fake_sam):
+    result, calls = run_deploy(fake_sam, "staging", STAGING_SECRET)
+
+    assert result.returncode == 0
+    assert "alarms will notify nobody" in result.stderr
+    deploy = next(call for call in calls if call.startswith("deploy"))
+    assert "AlarmEmail" not in deploy

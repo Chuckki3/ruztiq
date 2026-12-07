@@ -66,6 +66,19 @@ The template now supports this directly. `ResourceNameSuffix` (empty for product
 
 `./infrastructure/deploy.sh` with no argument still deploys production (stack `sentineliq`) with unchanged table names.
 
+### Alarm notifications
+
+Each stack has an SNS topic (`AlarmTopic` output). All six alarms publish to it when they fire and when they recover: fraud Lambda errors and throttles, authorizer errors, API Gateway 4XX, 5XX and latency. To receive them by email, export `ALARM_EMAIL` before every deploy:
+
+```bash
+export ALARM_EMAIL="you@example.com"
+./infrastructure/deploy.sh staging
+```
+
+AWS then sends a confirmation email; alerts only arrive after you click **Confirm subscription**. The address is passed as a parameter and never committed. Deploying without `ALARM_EMAIL` prints a warning and removes the email subscription, so always set it.
+
+The 4XX alarm (≥ 5 client errors in 5 minutes) also fires when a partner's integration sends invalid requests or a wrong key. During a pilot, that is useful early warning.
+
 ## AWS change approval protocol
 
 Before any AWS write operation:

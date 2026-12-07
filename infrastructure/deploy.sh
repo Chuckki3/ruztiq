@@ -58,6 +58,16 @@ if [ -n "$RESOURCE_NAME_SUFFIX" ]; then
     PARAMETER_OVERRIDES+=("ResourceNameSuffix=$RESOURCE_NAME_SUFFIX")
 fi
 
+# Alarm notifications go to ALARM_EMAIL. It is read from the environment
+# so no address is committed. Omitting it on a later deploy removes the
+# email subscription, so always export it.
+if [ -n "${ALARM_EMAIL:-}" ]; then
+    PARAMETER_OVERRIDES+=("AlarmEmail=$ALARM_EMAIL")
+    echo "Alarm notifications: ${ALARM_EMAIL}"
+else
+    echo "WARNING: ALARM_EMAIL is not set; alarms will notify nobody." >&2
+fi
+
 SYMLINKS="$(cd "$PROJECT_ROOT" && find src -type l -print)"
 if [ -n "$SYMLINKS" ]; then
     echo "Refusing to build: symlinks found under src/:"

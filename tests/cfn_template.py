@@ -3,7 +3,7 @@ Minimal CloudFormation template reader for tests.
 
 Loads infrastructure/template.yaml keeping short-form intrinsic tags
 (!Ref, !Sub, !If, ...) and resolves the subset this template uses for
-physical names and flags: parameters, Conditions built from !Equals,
+physical names and flags: parameters, Conditions built from !Equals/!Not/!And/!Or,
 !Ref to parameters and pseudo parameters, !Sub with ${Name} references,
 and !If. Anything else (e.g. !GetAtt) is returned unresolved.
 """
@@ -53,10 +53,10 @@ class Resolver:
         }
         self.values.update(parameters or {})
         self.values.update({"AWS::StackName": stack_name, "AWS::Region": region})
-        self.conditions = {
-            name: bool(self.resolve(expression))
-            for name, expression in (template.get("Conditions") or {}).items()
-        }
+        # Evaluated in order, so a condition may refer to an earlier one.
+        self.conditions = {}
+        for name, expression in (template.get("Conditions") or {}).items():
+            self.conditions[name] = bool(self.resolve(expression))
 
     def resolve(self, value):
         if isinstance(value, Intrinsic):
@@ -73,6 +73,15 @@ class Resolver:
             if value.tag == "Equals":
                 left, right = (self.resolve(item) for item in value.value)
                 return left == right
+            if value.tag == "Not":
+                (inner,) = value.value
+                return not self.resolve(inner)
+            if value.tag == "And":
+                return all(self.resolve(item) for item in value.value)
+            if value.tag == "Or":
+                return any(self.resolve(item) for item in value.value)
+            if value.tag == "Condition":
+                return self.conditions[value.value]
             if value.tag == "If":
                 condition, if_true, if_false = value.value
                 return self.resolve(if_true if self.conditions[condition] else if_false)
