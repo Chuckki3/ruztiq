@@ -37,7 +37,20 @@ Parameters:
       Secrets Manager. Keep "true" until every caller uses a per-client
       key (stored in the ApiClients table), then set "false".
 
+  AlarmEmail:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    ConstraintDescription: Empty, or a single email address.
+    Description: >
+      Email address that receives alarm notifications. AWS sends a
+      confirmation email that must be accepted before alerts arrive.
+      Supplied at deploy time (deploy.sh reads ALARM_EMAIL) so no address
+      is committed to the repository. Empty means alarms still publish to
+      the topic but nobody is subscribed.
+
 Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
   IsProduction: !Equals [!Ref ResourceNameSuffix, ""]
 
 Globals:
@@ -236,6 +249,49 @@ Resources:
           FRAUD_RESULTS_TABLE: !Ref FraudResultsTable
           METRICS_NAMESPACE: !Sub "RuztIQ${ResourceNameSuffix}"
 
+  # Every alarm notifies this topic on ALARM and on recovery (OK).
+  # Not encrypted with the AWS-managed SNS key: CloudWatch cannot publish
+  # to a topic using that key, and alarm messages carry no customer data.
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: !Sub "RuztIQ alarms (${AWS::StackName})"
+      Tags:
+        - Key: Project
+          Value: RuztIQ
+
+  AlarmEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties:
+      TopicArn: !Ref AlarmTopic
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+
+  AuthorizerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-Authorizer-Errors"
+      AlarmDescription: >
+        Alerts when the API authorizer Lambda fails (for example it cannot
+        read the keys table or the secret). Every request is rejected while
+        this happens.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref RuztIQApiAuthorizerFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlarmTopic
+      OKActions:
+        - !Ref AlarmTopic
+
   FraudDetectionFunctionErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -252,6 +308,10 @@ Resources:
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlarmTopic
+      OKActions:
+        - !Ref AlarmTopic
 
   FraudDetectionFunctionThrottlesAlarm:
     Type: AWS::CloudWatch::Alarm
@@ -269,6 +329,10 @@ Resources:
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlarmTopic
+      OKActions:
+        - !Ref AlarmTopic
 
   ApiGateway5XXAlarm:
     Type: AWS::CloudWatch::Alarm
@@ -286,6 +350,10 @@ Resources:
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlarmTopic
+      OKActions:
+        - !Ref AlarmTopic
 
   ApiGateway4XXAlarm:
     Type: AWS::CloudWatch::Alarm
@@ -303,6 +371,10 @@ Resources:
       Threshold: 5
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlarmTopic
+      OKActions:
+        - !Ref AlarmTopic
 
   ApiGatewayLatencyAlarm:
     Type: AWS::CloudWatch::Alarm
@@ -320,8 +392,16 @@ Resources:
       Threshold: 3000
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlarmTopic
+      OKActions:
+        - !Ref AlarmTopic
 
 Outputs:
+  AlarmTopicArn:
+    Description: SNS topic that receives RuztIQ alarm notifications
+    Value: !Ref AlarmTopic
+
   ApiClientsTableName:
     Description: RuztIQ per-client API keys DynamoDB table
     Value: !Ref ApiClientsTable
