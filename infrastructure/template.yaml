@@ -37,6 +37,9 @@ Resources:
     Properties:
       TableName: Transactions
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
         - AttributeName: customer_id
           AttributeType: N
@@ -60,6 +63,9 @@ Resources:
     Properties:
       TableName: CustomerProfiles
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
         - AttributeName: customer_id
           AttributeType: N
@@ -79,6 +85,9 @@ Resources:
     Properties:
       TableName: FraudResults
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
         - AttributeName: transaction_reference
           AttributeType: S
@@ -93,8 +102,10 @@ Resources:
 
   RuztIQApiAuthorizerFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
     Properties:
-      CodeUri: ..
+      CodeUri: ../src
       Handler: src/lambda_function/authorizer.lambda_handler
       Runtime: python3.11
       Timeout: 10
@@ -114,8 +125,10 @@ Resources:
 
   FraudDetectionFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
     Properties:
-      CodeUri: ..
+      CodeUri: ../src
       Handler: src/lambda_function/handler.lambda_handler
       Runtime: python3.11
       Timeout: 60
@@ -138,6 +151,7 @@ Resources:
               Action:
                 - dynamodb:GetItem
                 - dynamodb:PutItem
+                - dynamodb:TransactWriteItems
                 - dynamodb:Query
                 - dynamodb:Scan
               Resource:

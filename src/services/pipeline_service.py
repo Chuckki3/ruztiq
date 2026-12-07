@@ -1,8 +1,12 @@
 import logging
+from time import perf_counter
+
+from botocore.exceptions import ClientError
 
 from src.behaviour.velocity_engine import VelocityEngine
 from src.decision.decision_engine import DecisionEngine
 from src.fraud.fraud_engine import FraudEngine
+from src.models.customer_profile import CustomerProfile
 from src.repositories.fraud_repository import FraudRepository
 from src.services.fraud_state_service import FraudStateService
 from src.services.metrics_service import MetricsService
@@ -36,11 +40,9 @@ class PipelineService:
                 ↓
         Transaction Decision
                 ↓
-        Atomic Fraud Result Persistence
+        Learn Customer Profile In Memory
                 ↓
-        Learn / Update Customer Profile
-                ↓
-        Persist Transaction
+        Atomic Fraud Result / Profile / Transaction Persistence
                 ↓
         CloudWatch Metrics
                 ↓
@@ -164,6 +166,7 @@ class PipelineService:
     def process_existing_transaction(
         self,
         transaction,
+        context=None,
     ):
         """
         Process a transaction supplied by an external source such
@@ -205,11 +208,16 @@ class PipelineService:
         # 2. LOAD EXISTING CUSTOMER PROFILE
         # ======================================================
 
-        profile = (
-            self.fraud_state_service.get_customer_profile(
-                transaction.customer_id
-            )
+        profile = self.fraud_state_service.get_existing_customer_profile(
+            transaction.customer_id,
+            consistent_read=True,
         )
+
+        if profile is None:
+            profile = CustomerProfile(
+                customer_id=int(transaction.customer_id),
+                version=0,
+            )
 
         # ======================================================
         # 3. RETRIEVE RECENT TRANSACTION HISTORY
@@ -258,56 +266,113 @@ class PipelineService:
         )
 
         # ======================================================
-        # 7. ATOMIC FRAUD RESULT PERSISTENCE
+        # 7. LEARN IN MEMORY AFTER EVALUATION
         # ======================================================
 
-        stored = (
-            self.fraud_repository.insert_result_if_absent(
-                result=fraud_result,
-                decision=decision,
-            )
+        updated_profile = self.fraud_state_service.learn_from_profile(
+            profile,
+            transaction,
         )
 
         # ======================================================
-        # 8. CONCURRENT DUPLICATE
+        # 8. ATOMIC PERSISTENCE WITH PROFILE VERSION RETRIES
         # ======================================================
 
-        if not stored:
-            existing_result = (
-                self.fraud_repository.get_result(
-                    transaction_reference
-                )
-            )
+        max_persistence_attempts = 4
+        workflow_started_at = perf_counter()
+        application_retries = 0
+        workflow_outcome = "OtherFailure"
+        failure_stage = "Transaction"
 
-            if existing_result is None:
-                raise RuntimeError(
-                    "Fraud result disappeared after "
-                    "conditional write conflict: "
-                    f"{transaction_reference}"
-                )
+        with MetricsService.metric_batch():
+            remaining_time_ms = self._remaining_time_ms(context)
 
-            return self._return_existing_result(
-                transaction,
-                existing_result,
-            )
+            try:
+                for attempt in range(max_persistence_attempts):
+                    try:
+                        stored = self.fraud_repository.persist_transaction_atomically(
+                            result=fraud_result,
+                            decision=decision,
+                            profile=updated_profile,
+                            transaction=transaction,
+                        )
+                    except ClientError as exc:
+                        if not self._is_profile_version_conflict(exc):
+                            raise
 
-        # ======================================================
-        # 9. LEARN FROM CURRENT TRANSACTION
-        # ======================================================
+                        if attempt == max_persistence_attempts - 1:
+                            raise
 
-        updated_profile = (
-            self.fraud_state_service.learn_from_transaction(
-                transaction
-            )
-        )
+                        failure_stage = "ProfileConflictRecovery"
+                        profile = self.fraud_state_service.get_existing_customer_profile(
+                            transaction.customer_id,
+                            consistent_read=True,
+                        )
+                        if profile is None:
+                            profile = CustomerProfile(
+                                customer_id=int(transaction.customer_id),
+                                version=0,
+                            )
 
-        # ======================================================
-        # 10. PERSIST TRANSACTION
-        # ======================================================
+                        updated_profile = self.fraud_state_service.learn_from_profile(
+                            profile,
+                            transaction,
+                        )
+                        application_retries += 1
+                        failure_stage = "Transaction"
+                        continue
 
-        self.fraud_state_service.persist_transaction(
-            transaction
-        )
+                    if not stored:
+                        failure_stage = "DuplicateRecovery"
+                        existing_result = self.fraud_repository.get_result(
+                            transaction_reference,
+                            consistent_read=True,
+                        )
+
+                        if existing_result is None:
+                            raise RuntimeError(
+                                "Fraud result disappeared after "
+                                "conditional write conflict: "
+                                f"{transaction_reference}"
+                            )
+
+                        workflow_outcome = "Duplicate"
+                        return self._return_existing_result(
+                            transaction,
+                            existing_result,
+                        )
+
+                    break
+
+                workflow_outcome = "Success"
+            except Exception as exc:
+                if (
+                    application_retries == max_persistence_attempts - 1
+                    and self._is_profile_version_conflict(exc)
+                ):
+                    workflow_outcome = "ProfileConflictExhausted"
+                elif failure_stage == "ProfileConflictRecovery":
+                    workflow_outcome = "ProfileConflictRecoveryFailure"
+                elif failure_stage == "DuplicateRecovery":
+                    workflow_outcome = "DuplicateRecoveryFailure"
+                elif FraudRepository._is_ambiguous_transport_error(exc):
+                    workflow_outcome = "AmbiguousTransportFailure"
+                else:
+                    workflow_outcome = "OtherFailure"
+                raise
+            finally:
+                try:
+                    MetricsService.atomic_persistence_workflow(
+                        duration_ms=(perf_counter() - workflow_started_at)
+                        * 1000,
+                        outcome=workflow_outcome,
+                        application_retries=application_retries,
+                        remaining_time_ms=remaining_time_ms,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Unable to record persistence workflow metrics"
+                    )
 
         # ======================================================
         # 11. CLOUDWATCH METRICS
@@ -386,6 +451,42 @@ class PipelineService:
             "fraud_result": fraud_result,
             "decision": decision,
         }
+
+    @staticmethod
+    def _is_profile_version_conflict(exc):
+        """Recognize only the profile Put's known version condition failure."""
+        if not isinstance(exc, ClientError):
+            return False
+
+        response = exc.response
+        if not isinstance(response, dict):
+            return False
+
+        error = response.get("Error")
+        if not isinstance(error, dict):
+            return False
+
+        return (
+            error.get("Code") == "TransactionCanceledException"
+            and FraudRepository._cancellation_code(exc, 1)
+            == "ConditionalCheckFailed"
+        )
+
+    @staticmethod
+    def _remaining_time_ms(context):
+        if context is None:
+            return None
+        try:
+            remaining = context.get_remaining_time_in_millis()
+        except Exception:
+            return None
+        if (
+            isinstance(remaining, bool)
+            or not isinstance(remaining, (int, float))
+            or remaining < 0
+        ):
+            return None
+        return remaining
 
     # ==========================================================
     # SYNTHETIC TRANSACTION

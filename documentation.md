@@ -96,11 +96,13 @@ Example: `2026-08-27T18:30:00+01:00` becomes `2026-08-27T17:30:00+00:00`.
 
 `currency`, `merchant_id`, and `device_id` are accepted and validated when supplied, but `APITransaction.to_transaction()` does not transfer them into the internal `Transaction` object. Do not assume they currently affect scoring or customer learning.
 
-### Validation limitations
+### Validation behavior and compatibility
 
-The current implementation does not enforce a strict currency format, string-length limits, or a documented list of merchant categories and device types. It also does not explicitly reject unknown request properties in `ValidationService`; however, the subsequent `APITransaction(**body)` construction can fail for an unknown property. That failure is not converted into the router's normal validation `400` response.
+The current API rejects unknown request properties, booleans supplied as `customer_id` or `amount`, non-finite or non-positive amounts, empty or whitespace-only required text, malformed IP addresses, invalid optional-field types, and unsupported status or payment-method values. Validation runs before transaction construction; validation errors return HTTP `400` with the existing JSON error response.
 
-The implementation also lacks explicit finite-number validation for `amount` and explicit boolean rejection for integer/numeric fields. Clients should send a genuine integer for `customer_id` and a finite, positive number for `amount`.
+Status and payment-method matching is case-insensitive. Accepted values are normalized to uppercase before scoring. These stricter rules may produce HTTP `400` responses for requests that older versions accepted or handled differently. Clients should send only documented properties and valid field values. No versioning or migration policy is implied here.
+
+The validator does not enforce a strict currency format, string-length limits, or a documented list of merchant categories and device types.
 
 ## 5. Example request
 
@@ -218,6 +220,10 @@ A violation occurs when the number of qualifying history records is greater than
 
 This describes the configured engine. Actual history availability depends on the persisted transaction data returned by the state service.
 
+### Transaction-history pagination
+
+The transaction-history query follows every DynamoDB query page for the requested five-minute window. This retrieves more complete history than the previous one-page behavior and can change velocity scoring when additional matching records are on later pages. The query is bounded by customer and time but has no explicit item-count cap. Large result sets can increase DynamoDB read consumption, latency, and memory use; workload impact has not been measured. Any future item cap or partial-pagination behavior must be reviewed for its effect on fraud decisions.
+
 ## 10. Idempotency and duplicate references
 
 `transaction_reference` is the idempotency key.
@@ -231,7 +237,13 @@ A duplicate request normally follows the same HTTP `200` response structure; the
 
 The implementation does not compare the new payload with the payload that originally used the reference. Clients should therefore use a stable, unique reference for each logical transaction and should not reuse it for a different transaction.
 
-The conditional write protects fraud-result creation only. It does not make fraud-result storage, customer-profile learning, transaction persistence, and metric emission a single atomic operation.
+The fraud-result conditional write is the duplicate guard. DynamoDB commits or rejects the fraud result, customer profile, and transaction record together; metric publication is separate.
+
+### Atomic persistence and ambiguous outcomes
+
+For a new transaction, the fraud result, learned customer profile, and transaction record are submitted together in one DynamoDB transaction. A confirmed duplicate is identified by the fraud-result conditional-write cancellation reason. A confirmed customer-profile version conflict is identified separately; the pipeline reloads the profile and retries persistence without repeating scoring or velocity evaluation.
+
+An ambiguous transport failure means the client did not receive a definitive response. DynamoDB may have committed the transaction, but the transport exception alone does not establish whether it committed. The original caller may receive an error despite successful persistence. Retrying the same transaction reference uses the idempotency path and can recover the stored result if the original transaction committed. Recovery of the original response is not guaranteed by the transport failure itself. Metrics are published separately and are not part of the three-record transaction.
 
 ## 11. Errors
 
@@ -281,7 +293,17 @@ This is verified for a missing header only. The authorizer returns a Deny policy
 
 The main Lambda handler logs the exception, emits a Lambda failure metric, and re-raises it. The API response is therefore governed by API Gateway's integration and gateway-response configuration; a custom JSON `500` body is not implemented in the shown handler.
 
-## 12. Rate limits and infrastructure
+## 12. Data stores, rate limits, and infrastructure
+
+The SAM template defines three on-demand DynamoDB tables:
+
+- `Transactions` stores transaction records keyed by customer and transaction-time key; it supplies historical records for velocity analysis.
+- `CustomerProfiles` stores customer behavioral aggregates and known device, location, merchant, IP, and payment-method values. Atomic pipeline writes use profile-version conditions; legacy repository methods such as `save()` and `get_or_create()` remain available but are not used by the main API transaction pipeline.
+- `FraudResults` stores the fraud evaluation and decision snapshot keyed by transaction reference, supporting idempotency and duplicate-result retrieval.
+
+The main pipeline writes its fraud result, learned customer profile, and transaction record in one DynamoDB transaction. DynamoDB commits all three writes or none of them. The profile condition compares the version observed during the read (or requires the version attribute to be absent for a legacy profile); a confirmed conflict causes a consistent profile reload and bounded persistence retry. Scoring and velocity evaluation are not repeated during those retries. This protects concurrent writes made through the atomic pipeline; it does not make the still-available legacy unconditional profile `save()` method safe for concurrent mixed-writer use by other callers.
+
+Confirmed duplicate recovery reads the stored fraud result with `ConsistentRead=True`, so the response is based on the winning stored result rather than the losing request's locally calculated result. A missing result after the conditional conflict remains an error.
 
 The SAM template configures `/score` POST throttling with:
 
@@ -290,11 +312,20 @@ The SAM template configures `/score` POST throttling with:
 
 These are API Gateway throttling settings, not a promise of unlimited sustained throughput. Throttling behavior and client-visible responses are controlled by AWS API Gateway.
 
-The template provisions DynamoDB tables for transactions, customer profiles, and fraud results, and CloudWatch alarms for Lambda errors/throttles and API Gateway errors/latency.
+The template provisions those DynamoDB tables with deletion protection, point-in-time recovery, and CloudFormation Retain policies. It also defines CloudWatch alarms for Lambda errors/throttles and API Gateway errors/latency. These are candidate-template declarations; they do not by themselves establish live deployment or alarm activity.
 
-## 13. Scope and implementation notes
+## 13. Supported release invocation contract
 
-- The documented public scoring route is `POST /score`.
-- The Lambda router also supports a non-API batch invocation path when an event has no `body`; that internal invocation path is not documented as a public HTTP endpoint.
+- This release supports the declared API Gateway `POST /score` route.
+- Batch/no-body invocation is not part of this release contract and must not be relied upon. The existing router fallback has not been removed or fixed.
+- Future batch support requires a separately approved invocation contract, implementation, and tests, plus infrastructure review if a new trigger is needed.
 - The request and response contracts here reflect the current source code reviewed for this documentation.
 - If validation behavior, model fields, decision thresholds, authentication settings, or deployment infrastructure change, update this file and `openapi.yaml` together.
+
+## 14. Production data protection and rollback
+
+The production `Transactions`, `CustomerProfiles`, and `FraudResults` tables require both DynamoDB point-in-time recovery (PITR) and deletion protection. The SAM template declares these settings so they remain part of the reviewed infrastructure configuration. PITR supports recovery to a prior point in time; deletion protection guards against accidental table deletion. Neither setting replaces the need to review infrastructure changes carefully.
+
+The deployed Lambda functions currently use `$LATEST` without published versions or aliases. The production package is referenced from a versioned S3 bucket, but the CloudFormation template uses its bucket and key rather than pinning an S3 object version. Before a future deployment, preserve the original CloudFormation template and the exact production S3 object version and verify both remain available. The local release candidate is not a backup of the deployed package.
+
+Automatic CloudFormation rollback following a failed update is different from intentionally restoring the previous production code after a successful update. An intentional rollback requires a separately approved stack update that references the preserved template and package. Rolling back Lambda code does not reverse DynamoDB transactions or restore customer-profile state written by the newer code.

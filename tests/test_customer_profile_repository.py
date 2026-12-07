@@ -343,6 +343,18 @@ def test_get_profile_converts_customer_id_to_integer():
     assert result.customer_id == 1001
 
 
+def test_get_profile_can_request_strongly_consistent_read():
+    repository = make_repository()
+    repository.table.get_item.return_value = {}
+
+    assert repository.get_profile(1001, consistent_read=True) is None
+
+    repository.table.get_item.assert_called_once_with(
+        Key={"customer_id": 1001},
+        ConsistentRead=True,
+    )
+
+
 def test_create_profile_writes_empty_profile():
     repository = make_repository()
 
@@ -497,3 +509,47 @@ def test_get_profile_propagates_dynamodb_error():
 
     with pytest.raises(RuntimeError):
         repository.get_profile(1001)
+
+
+def test_profile_item_includes_version_when_set():
+    repository = make_repository()
+    profile = make_profile()
+    profile.version = 7
+
+    item = repository._profile_item(profile)
+
+    assert item["version"] == 7
+
+
+def test_profile_item_omits_version_when_not_assigned():
+    repository = make_repository()
+    profile = make_profile()
+
+    item = repository._profile_item(profile)
+
+    assert "version" not in item
+
+
+def test_item_to_profile_reads_stored_version():
+    repository = make_repository()
+
+    profile = repository._item_to_profile(
+        {
+            "customer_id": 1001,
+            "version": Decimal("4"),
+        }
+    )
+
+    assert profile.version == 4
+
+
+def test_item_to_profile_treats_missing_version_as_legacy():
+    repository = make_repository()
+
+    profile = repository._item_to_profile(
+        {
+            "customer_id": 1001,
+        }
+    )
+
+    assert profile.version is None

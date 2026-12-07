@@ -115,3 +115,64 @@ def test_get_random_customer_id_delegates_to_transaction_repository():
 
     assert result == 1001
     transaction_repository.get_random_customer_id.assert_called_once_with()
+
+def test_get_existing_customer_profile_delegates_without_creation():
+    profile = MagicMock()
+    profile_service = MagicMock()
+    profile_service.get_profile.return_value = profile
+    transaction_repository = MagicMock()
+
+    state_service = FraudStateService(
+        profile_service=profile_service,
+        transaction_repository=transaction_repository,
+    )
+
+    result = state_service.get_existing_customer_profile(1001)
+
+    assert result is profile
+    profile_service.get_profile.assert_called_once_with(1001)
+    profile_service.get_or_create.assert_not_called()
+
+
+def test_get_existing_customer_profile_can_request_consistent_read():
+    profile_service = MagicMock()
+    transaction_repository = MagicMock()
+    state_service = FraudStateService(
+        profile_service=profile_service,
+        transaction_repository=transaction_repository,
+    )
+
+    state_service.get_existing_customer_profile(
+        1001,
+        consistent_read=True,
+    )
+
+    profile_service.get_profile.assert_called_once_with(
+        1001,
+        consistent_read=True,
+    )
+    profile_service.get_or_create.assert_not_called()
+
+
+def test_learn_from_profile_delegates_without_using_persistence_wrapper():
+    profile = MagicMock()
+    transaction = MagicMock()
+    updated_profile = MagicMock()
+
+    profile_service = MagicMock()
+    profile_service.learn_from_profile.return_value = updated_profile
+    transaction_repository = MagicMock()
+
+    state_service = FraudStateService(
+        profile_service=profile_service,
+        transaction_repository=transaction_repository,
+    )
+
+    result = state_service.learn_from_profile(profile, transaction)
+
+    assert result is updated_profile
+    profile_service.learn_from_profile.assert_called_once_with(
+        profile,
+        transaction,
+    )
+    profile_service.learn.assert_not_called()

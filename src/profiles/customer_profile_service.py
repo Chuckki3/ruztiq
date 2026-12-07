@@ -71,17 +71,35 @@ class CustomerProfileService:
     # PROFILE LEARNING
     # ==========================================================
 
-    def learn(self, transaction):
+    def get_profile(self, customer_id, consistent_read=False):
         """
-        Learn from a transaction and update the customer's
-        behavioural profile.
+        Retrieve an existing profile without creating a new record.
 
-        The profile becomes progressively richer as RuztIQ
-        processes more transactions for the customer.
+        This is useful when a caller needs to evaluate a transaction
+        before deciding whether any customer state should be written.
         """
-        profile = self.get_or_create(
-            transaction.customer_id
-        )
+        if consistent_read:
+            return self.repository.get_profile(
+                customer_id,
+                consistent_read=True,
+            )
+
+        return self.repository.get_profile(customer_id)
+
+    # ==========================================================
+
+    # PROFILE LEARNING
+
+    # ==========================================================
+
+    def learn_from_profile(self, profile, transaction):
+        """
+        Apply transaction learning to an existing in-memory profile.
+
+        This method deliberately performs no persistence. Callers
+        coordinating an atomic state update can include the returned
+        profile in that update.
+        """
 
         # ------------------------------------------------------
         # Transaction statistics
@@ -115,67 +133,40 @@ class CustomerProfileService:
         # ------------------------------------------------------
 
         if profile.first_seen is None:
-            profile.first_seen = (
-                transaction.transaction_time
-            )
+            profile.first_seen = transaction.transaction_time
 
-        profile.last_seen = (
-            transaction.transaction_time
-        )
+        profile.last_seen = transaction.transaction_time
 
         # ------------------------------------------------------
         # Known devices
         # ------------------------------------------------------
 
-        if (
-            transaction.device_type
-            not in profile.known_devices
-        ):
-            profile.known_devices.append(
-                transaction.device_type
-            )
+        if transaction.device_type not in profile.known_devices:
+            profile.known_devices.append(transaction.device_type)
 
         # ------------------------------------------------------
         # Known locations
         # ------------------------------------------------------
 
-        if (
-            transaction.location
-            not in profile.known_locations
-        ):
-            profile.known_locations.append(
-                transaction.location
-            )
+        if transaction.location not in profile.known_locations:
+            profile.known_locations.append(transaction.location)
 
         # ------------------------------------------------------
         # Known merchants
         # ------------------------------------------------------
 
-        if (
-            transaction.merchant_name
-            not in profile.known_merchants
-        ):
-            profile.known_merchants.append(
-                transaction.merchant_name
-            )
+        if transaction.merchant_name not in profile.known_merchants:
+            profile.known_merchants.append(transaction.merchant_name)
 
         # ------------------------------------------------------
         # Known IP addresses
         # ------------------------------------------------------
 
-        if (
-            transaction.ip_address
-            not in profile.known_ips
-        ):
-            profile.known_ips.append(
-                transaction.ip_address
-            )
+        if transaction.ip_address not in profile.known_ips:
+            profile.known_ips.append(transaction.ip_address)
 
         # ------------------------------------------------------
         # Known payment methods
-        #
-        # IMPORTANT:
-        # CustomerProfile uses known_payment_methods.
         # ------------------------------------------------------
 
         if (
@@ -197,9 +188,6 @@ class CustomerProfileService:
 
         # ------------------------------------------------------
         # Recent transaction history
-        #
-        # Keep this lightweight. Full transaction records remain
-        # in the transactions table.
         # ------------------------------------------------------
 
         recent_transaction = {
@@ -221,24 +209,34 @@ class CustomerProfileService:
             "status": transaction.status,
         }
 
-        profile.recent_transactions.append(
-            recent_transaction
-        )
+        profile.recent_transactions.append(recent_transaction)
 
-        # Keep only the most recent transactions.
         profile.recent_transactions = (
             profile.recent_transactions[
                 -self.MAX_RECENT_TRANSACTIONS:
             ]
         )
 
-        # ------------------------------------------------------
-        # Persist updated profile
-        # ------------------------------------------------------
-
-        self.repository.save(profile)
-
         return profile
+
+    def learn(self, transaction):
+        """
+        Preserve the existing retrieve, learn, and save interface.
+
+        This compatibility wrapper remains available to existing
+        callers. Atomic pipeline processing will use
+        learn_from_profile() instead.
+        """
+        profile = self.get_or_create(transaction.customer_id)
+
+        updated_profile = self.learn_from_profile(
+            profile,
+            transaction,
+        )
+
+        self.repository.save(updated_profile)
+
+        return updated_profile
 
     # ==========================================================
     # BEHAVIOURAL SIGNALS

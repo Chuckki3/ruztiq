@@ -77,6 +77,24 @@ class FraudStateService:
             customer_id
         )
 
+    def get_existing_customer_profile(
+        self,
+        customer_id,
+        consistent_read=False,
+    ):
+        """
+        Retrieve an existing profile without creating a new record.
+
+        This supports transaction evaluation before state persistence.
+        """
+        if consistent_read:
+            return self.profile_service.get_profile(
+                customer_id,
+                consistent_read=True,
+            )
+
+        return self.profile_service.get_profile(customer_id)
+
     # ==========================================================
     # RECENT TRANSACTION HISTORY
     # ==========================================================
@@ -113,6 +131,18 @@ class FraudStateService:
         """
         return self.profile_service.learn(
             transaction
+        )
+
+    def learn_from_profile(self, profile, transaction):
+        """
+        Apply behavioural learning to an in-memory profile.
+
+        Persistence is intentionally left to the caller so profile
+        changes can participate in an atomic state update.
+        """
+        return self.profile_service.learn_from_profile(
+            profile,
+            transaction,
         )
 
     # ==========================================================

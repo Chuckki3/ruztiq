@@ -100,6 +100,67 @@ def test_valid_api_request(mock_metrics, mock_pipeline):
     )
 
 
+@patch("src.services.request_router.PipelineService")
+@patch("src.services.request_router.MetricsService")
+def test_lambda_context_is_forwarded_when_available(mock_metrics, mock_pipeline):
+    mock_pipeline_instance = mock_pipeline.return_value
+    mock_pipeline_instance.process_existing_transaction.return_value = {
+        "fraud_result": MagicMock(
+            transaction_reference="API-TEST123456",
+            risk_score=18.5,
+            risk_level="LOW",
+            is_fraud=False,
+            reasons="No suspicious activity",
+        ),
+        "decision": {
+            "decision": "APPROVE",
+            "decision_reason": "Low risk",
+            "velocity_violation": False,
+        },
+    }
+    context = MagicMock()
+    router = RequestRouter()
+
+    response = router.handle(
+        {"body": json.dumps(valid_payload())},
+        context=context,
+    )
+
+    assert response["statusCode"] == 200
+    call = mock_pipeline_instance.process_existing_transaction.call_args
+    assert call.kwargs == {"context": context}
+
+
+def test_pipeline_call_omits_context_for_legacy_router_call(monkeypatch):
+    from unittest.mock import MagicMock
+
+    monkeypatch.setattr(
+        "src.services.request_router.MetricsService.api_request",
+        MagicMock(),
+    )
+    router = RequestRouter()
+    router.pipeline.process_existing_transaction = MagicMock(
+        return_value={
+            "fraud_result": MagicMock(
+                transaction_reference="API-TEST123456",
+                risk_score=18.5,
+                risk_level="LOW",
+                is_fraud=False,
+                reasons="No suspicious activity",
+            ),
+            "decision": {
+                "decision": "APPROVE",
+                "decision_reason": "Low risk",
+                "velocity_violation": False,
+            },
+        }
+    )
+
+    router.handle({"body": json.dumps(valid_payload())})
+
+    assert router.pipeline.process_existing_transaction.call_args.kwargs == {}
+
+
 @patch("src.services.request_router.MetricsService")
 def test_invalid_api_request_returns_400(mock_metrics):
     router = RequestRouter()

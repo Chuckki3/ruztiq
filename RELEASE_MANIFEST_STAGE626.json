@@ -1,0 +1,482 @@
+{
+  "candidate": {
+    "base_commit": "2439bed6708d54d255f134aacdd664e35caa71c8",
+    "branch": "release-candidate",
+    "payload_tree_sha256": "1c2ea610e85413111696d73fc8561bf64f54d9fc78f62aa8acda4116890dcf07",
+    "working_tree_state": "approved Stage 6.26 modifications; uncommitted"
+  },
+  "created_at_utc": "2026-12-05T16:04:11Z",
+  "historical_manifest": {
+    "filename": "RELEASE_MANIFEST.json",
+    "note": "Historical Stage 6.17 manifest retained unchanged; its recorded hashes for the two Stage 6.26-modified files refer to their earlier contents.",
+    "sha256": "c4f70f3673cb274e3823c6aa048a810f0dc75a00d5f99ce31b0ef281bc77a343"
+  },
+  "manifest_version": 1,
+  "payload": {
+    "exclusions": [
+      "Git internals (.git/**)",
+      "RELEASE_MANIFEST.json (historical manifest)",
+      "RELEASE_MANIFEST_STAGE626.json (this manifest, self-excluded)"
+    ],
+    "file_count": 62,
+    "files": [
+      {
+        "origin": "modified-worktree",
+        "path": "documentation.md",
+        "provenance": "approved-modified-tracked",
+        "sha256": "f1547d54d38d99e296db64bc08ea9735d863e563cb0e4bed2b40a08f474c7062",
+        "size_bytes": 18351
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "infrastructure/deploy.sh",
+        "provenance": "approved-modified-tracked",
+        "sha256": "3967684d4e0c13810bb7d132272cd05686d3549e0cead0455af5cd1c5e5134dd",
+        "size_bytes": 957
+      },
+      {
+        "origin": "HEAD",
+        "path": "infrastructure/samconfig.toml",
+        "provenance": "source-baseline",
+        "sha256": "37a53cc111a95d160a805e1e2965c0b8bd8e1aab7881f2a8fb0b387bac7697a9",
+        "size_bytes": 389
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "infrastructure/template.yaml",
+        "provenance": "approved-modified-tracked",
+        "sha256": "7ba47732afa212b089fc6283b2ed15c44e7a4acb3cf898025ef5809c9f50581c",
+        "size_bytes": 8263
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "openapi.yaml",
+        "provenance": "approved-modified-tracked",
+        "sha256": "95d3a8cea93fd558eda237f9330e794adf559f2cd0798e69b59eb8c4028e6d33",
+        "size_bytes": 15411
+      },
+      {
+        "origin": "HEAD",
+        "path": "requirements-dev.txt",
+        "provenance": "source-baseline",
+        "sha256": "c23a2da10c3be7e3d99042588989043a16d1676cea51770e60b1b1d9fc502126",
+        "size_bytes": 105
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "requirements.txt",
+        "provenance": "approved-modified-tracked",
+        "sha256": "ba38ba2b073f162809dea941d0f50858e9cba3de3ae2682b27632cc80a7a1af6",
+        "size_bytes": 24
+      },
+      {
+        "origin": "approved-untracked",
+        "path": "src/Makefile",
+        "provenance": "approved-untracked-packaging",
+        "sha256": "e285be613bd4faa94524f87e8041066a0c1c2f1c0fcc72054cdb4aa1ab64e54d",
+        "size_bytes": 508
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/behaviour/__init__.py",
+        "provenance": "source-baseline",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/behaviour/behaviour_engine.py",
+        "provenance": "source-baseline",
+        "sha256": "15e45106b6941a7838ac384f4d69e5900ee70f65e5bf1930f599f1b33bc69817",
+        "size_bytes": 7036
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/behaviour/velocity_engine.py",
+        "provenance": "source-baseline",
+        "sha256": "d52a3f55ac0f1be7d87a27cac7f6d4f0f9558854b7f1e6404c251e10aefe1d0d",
+        "size_bytes": 4349
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/decision/__init__.py",
+        "provenance": "source-baseline",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/decision/decision_engine.py",
+        "provenance": "source-baseline",
+        "sha256": "8622d1dd28710e5580e0df1b63343a5948570f24f4e5ad56c1db9d8b8e9e11fe",
+        "size_bytes": 4675
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/fraud/__init__.py",
+        "provenance": "source-baseline",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/fraud/fraud_engine.py",
+        "provenance": "source-baseline",
+        "sha256": "4884513ff9a4f4d912c1977f68da78deadd517eee506afffab705736da13e458",
+        "size_bytes": 8523
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/generators/__init__.py",
+        "provenance": "source-baseline",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/generators/customer_generator.py",
+        "provenance": "source-baseline",
+        "sha256": "7d57bde097e9998c9cf060716be518079d31cab1326ab5ec6711bf425b2b821a",
+        "size_bytes": 1353
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/generators/transactions_generator.py",
+        "provenance": "source-baseline",
+        "sha256": "0b08cbeaca69446d00cb3346677466888959c3c380db004bb5b7c53ae0e99ca5",
+        "size_bytes": 1187
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/lambda_function/authorizer.py",
+        "provenance": "source-baseline",
+        "sha256": "0c85b32e63e1a5c7b758b78a0adc77ae8d7603386c5d5087ab8c80cd4ab0ff50",
+        "size_bytes": 3580
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "src/lambda_function/handler.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "1ebeed22f53fef55d823365b17fe8a07c836f06fb7c702666c7f09e98f6bbbff",
+        "size_bytes": 636
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/logging_config.py",
+        "provenance": "source-baseline",
+        "sha256": "688ed4c2579ff33241f889177432378e649685176feff90630c73b80c77f70eb",
+        "size_bytes": 376
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/models/__init__.py",
+        "provenance": "source-baseline",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/models/api_transaction.py",
+        "provenance": "source-baseline",
+        "sha256": "a7fa3c499b41d272ae2b88a3cd90ec285edca7a27f041a12362c4e06624b1696",
+        "size_bytes": 2208
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/models/customer.py",
+        "provenance": "source-baseline",
+        "sha256": "9a8a0843f866b8d00ccbbb9976b9e3013c58f5ef6c5498e02b997b21712bfd7b",
+        "size_bytes": 479
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "src/models/customer_profile.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "27055e05fccb29d0f964773f4d95a233b327d6e1f7f1fae15ce57b49f884b602",
+        "size_bytes": 1464
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/models/fraud_result.py",
+        "provenance": "source-baseline",
+        "sha256": "baba24c7c6406552743cff96610fb6335e58eea18965f440760a5f324a4e6be9",
+        "size_bytes": 616
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/models/transaction.py",
+        "provenance": "source-baseline",
+        "sha256": "d095678ddfafe4a9e939b4ebb6ea0e4ec130dce75add41bd520b38d2a3403d98",
+        "size_bytes": 760
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/profiles/__init__.py",
+        "provenance": "source-baseline",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "src/profiles/customer_profile_service.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "6aa85ca3964b9f898899aef86aaf1fb6d84f26a517233dd0c7c28d115b02b9a5",
+        "size_bytes": 14216
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/profiles/profile_builder.py",
+        "provenance": "source-baseline",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/repositories/__init__.py",
+        "provenance": "source-baseline",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "src/repositories/customer_profile_repository.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "9e30ecee55decc7444e4a7c0c886831780af1de6ce684b8b4c7e15c7619f225f",
+        "size_bytes": 11437
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "src/repositories/fraud_repository.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "586a5ff18bbdb7a2b1634e5bf99af8ae5e5a98df420e5b5c0411e60c54028ac5",
+        "size_bytes": 19369
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "src/repositories/transaction_repository.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "7f6d8ecff441b67e85e2f20f7f2c038a31679ed659cea6f35f334e5f34e37f19",
+        "size_bytes": 8426
+      },
+      {
+        "origin": "approved-untracked",
+        "path": "src/requirements.txt",
+        "provenance": "approved-untracked-packaging",
+        "sha256": "79d6e0c29649ad017297435a608ab38a5144a601724a3b7bd04a7f923cd751f9",
+        "size_bytes": 54
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/services/__init__.py",
+        "provenance": "source-baseline",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/services/fraud_service.py",
+        "provenance": "source-baseline",
+        "sha256": "582ce36afa0aa9c7b7f9f6e034c5826d1d09aba5006540718f4bd07635ed31e6",
+        "size_bytes": 678
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "src/services/fraud_state_service.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "a9ff50ebc5a3534672b57f810f3761cae8180234ca0eb58064855784700d7d28",
+        "size_bytes": 5198
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "src/services/metrics_service.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "f4723759f71f65f12fadbd34d194cb28b683c73987b002c9f3fa0a84ed1d3f10",
+        "size_bytes": 4246
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "src/services/pipeline_service.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "c9a7fe21b6c965351871d193950a2731c9cc56be6c575940e97ff36aa073d667",
+        "size_bytes": 17766
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "src/services/request_router.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "3da786c1861fe9b688ae3b88d5e8931fa825c08c07cf4d084083382040eed3a7",
+        "size_bytes": 5332
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "src/services/validation_service.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "3af32cd07d369dc98e7bdc4b5f0d0ae312aabdddad40fcf645d5a1e517e164e0",
+        "size_bytes": 6733
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/utils/__init__.py",
+        "provenance": "source-baseline",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0
+      },
+      {
+        "origin": "HEAD",
+        "path": "src/utils/constants.py",
+        "provenance": "source-baseline",
+        "sha256": "754dbd13cd827c006331263a37ab9cad729562c8b2597d6248de40a01b7c973a",
+        "size_bytes": 1965
+      },
+      {
+        "origin": "HEAD",
+        "path": "tests/__init__.py",
+        "provenance": "source-baseline",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 0
+      },
+      {
+        "origin": "HEAD",
+        "path": "tests/conftest.py",
+        "provenance": "source-baseline",
+        "sha256": "87397f969692d7ae65c8ab8a827ee863a2cd9cd7b5031aa8c68624b0fb85c28e",
+        "size_bytes": 1206
+      },
+      {
+        "origin": "HEAD",
+        "path": "tests/test_authorizer.py",
+        "provenance": "source-baseline",
+        "sha256": "0d907629875f965a69e3145b4fa6f70d83e888a49acb7a04ad562e6a47b1d927",
+        "size_bytes": 3941
+      },
+      {
+        "origin": "HEAD",
+        "path": "tests/test_behavior_engine.py",
+        "provenance": "source-baseline",
+        "sha256": "1f7917282c0e9619ab5c408ece93edfcda19e9460b5201eac67a28eae8ed064e",
+        "size_bytes": 4732
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "tests/test_customer_profile_repository.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "12baaf35780cf6e36a706949cf0e21b7cf659144d4fe8ba26e66e952730b8706",
+        "size_bytes": 13593
+      },
+      {
+        "origin": "approved-untracked",
+        "path": "tests/test_customer_profile_service.py",
+        "provenance": "approved-untracked-test",
+        "sha256": "ca260c96933234fb275ce3bc039e799adb359abbcee4bcf157e8857fbde10e44",
+        "size_bytes": 5010
+      },
+      {
+        "origin": "HEAD",
+        "path": "tests/test_decision_engine.py",
+        "provenance": "source-baseline",
+        "sha256": "784e57081d96805d2460fd0c78818698b46932a3759d66ef0b16f21eeb47fc68",
+        "size_bytes": 3332
+      },
+      {
+        "origin": "HEAD",
+        "path": "tests/test_fraud_engine.py",
+        "provenance": "source-baseline",
+        "sha256": "d44200c5c0475c5c508b792fcdca731b7cd40a1277a87f048fde6e7a8bdebe90",
+        "size_bytes": 844
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "tests/test_fraud_repository.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "7bf80d80247cbc380a3724f9d52a3d2df6e43be2b2d07451c5a366d4a6cf57c6",
+        "size_bytes": 32304
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "tests/test_fraud_state_service.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "e0c46864746e70738e573361f7256e56f8d8d125cf4d207dfe609c5198014796",
+        "size_bytes": 5129
+      },
+      {
+        "origin": "approved-untracked",
+        "path": "tests/test_lambda_handler.py",
+        "provenance": "approved-untracked-test",
+        "sha256": "40690706c6f3f373f6c521cb11ed4d473f96da7b8780ae5ecf4d34ec73882db8",
+        "size_bytes": 485
+      },
+      {
+        "origin": "approved-untracked",
+        "path": "tests/test_metrics_service.py",
+        "provenance": "approved-untracked-test",
+        "sha256": "8dd6d237e526279c0e9a40d317b6c8d9f2342bc9f7b117b623f3ff88c4ef7a3b",
+        "size_bytes": 2973
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "tests/test_pipeline_service.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "ff9ca8dc7169530221af781790a43a728784f084fd95681bde5e8c5112765ef6",
+        "size_bytes": 29782
+      },
+      {
+        "origin": "HEAD",
+        "path": "tests/test_project_integrity.py",
+        "provenance": "source-baseline",
+        "sha256": "9a458c1da3e118a71e2ed0981c79a5c0cf790d00cde029cffd4bc83c61f6d069",
+        "size_bytes": 663
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "tests/test_request_router.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "09a2d739dd9041b5ce136fbb23b3e7c918f67e7009032c44ee13f93ee9636558",
+        "size_bytes": 9438
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "tests/test_transaction_repository.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "505ee54baac3f570cfa824b19b59f02f87c40ae0fa808403a3f58e6c2b768922",
+        "size_bytes": 19380
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "tests/test_validation_service.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "7c6e517490be168a599ce884296339fe6e3719357b46032948c66a622567d7e9",
+        "size_bytes": 9296
+      },
+      {
+        "origin": "modified-worktree",
+        "path": "tests/test_velocity_engine.py",
+        "provenance": "approved-modified-tracked",
+        "sha256": "830cc38a1faa8e62d4688024acb9227b0ba3c8b19796aaa4c5fab74eb5d4ea85",
+        "size_bytes": 4705
+      }
+    ],
+    "provenance_counts": {
+      "approved-modified-tracked": 24,
+      "approved-untracked-packaging": 2,
+      "approved-untracked-test": 3,
+      "source-baseline": 33
+    }
+  },
+  "source_baseline": {
+    "branch": "main",
+    "commit": "771184f4368937bccd80424bd345ca3a432243c0",
+    "repository": "fraud-detection-lambda"
+  },
+  "stage_6_26_changes": [
+    {
+      "classification": "approved-modification",
+      "path": "infrastructure/template.yaml",
+      "purpose": "Declare PITR and DynamoDB deletion protection enabled on Transactions, CustomerProfiles, and FraudResults."
+    },
+    {
+      "classification": "approved-modification",
+      "path": "documentation.md",
+      "purpose": "Document production table protections and Lambda rollback limitations."
+    }
+  ]
+}

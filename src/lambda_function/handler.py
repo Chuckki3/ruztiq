@@ -22,7 +22,7 @@ def lambda_handler(event, context):
 
     try:
 
-        return router.handle(event)
+        return router.handle(event, context=context)
 
     except Exception:
 

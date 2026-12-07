@@ -15,8 +15,13 @@ info:
       to the internal Transaction model.
     - transaction_time is converted to UTC and passed into the internal model.
     - transaction_reference is used as the idempotency key.
-    - Some malformed values and unexpected properties can produce unhandled
-      runtime exceptions rather than structured validation responses.
+    - Invalid JSON and invalid request fields are rejected during request
+      validation before transaction construction. Unknown properties are
+      rejected. Required fields and field values are validated, including
+      numeric values, required text, IP addresses, and optional fields.
+    - Status and payment-method matching is case-insensitive; accepted values
+      are normalized before scoring. Validation errors return HTTP 400 using
+      the existing error response contract.
 
     See documentation.md for additional implementation notes, scoring rules,
     idempotency semantics, and known limitations.
@@ -117,18 +122,7 @@ paths:
                     velocity_violation: true
 
         '400':
-          description: |
-            Invalid JSON or a request validation failure handled by
-            ValidationService or RequestRouter.
-
-            The response body contains an error string.
-
-            Not every invalid input is guaranteed to produce this response.
-            Some malformed values can cause uncaught TypeError or other
-            runtime exceptions during validation or model construction.
-            Unexpected request properties can also cause APITransaction
-            construction to fail.
-
+          description: "Malformed JSON, missing required fields, invalid field values, and unexpected request properties are rejected with HTTP 400 by the request validation path. The response body contains an error string."
           content:
             application/json:
               schema:
@@ -221,22 +215,7 @@ components:
     TransactionRequest:
       type: object
       additionalProperties: false
-      description: |
-        Transaction data accepted by the current scoring route.
-
-        All fields listed as required must be supplied.
-
-        Optional fields may be omitted or set to null where nullable is true.
-
-        The current ValidationService does not explicitly reject unknown
-        properties. However, APITransaction is a dataclass and unexpected
-        properties can cause model construction to fail. Clients should
-        send only the documented properties.
-
-        Some field types are described by this API contract but are not
-        independently enforced by ValidationService. In particular,
-        device_type and location are not explicitly type-checked there.
-
+      description: "Transaction data accepted by the scoring route. ValidationService enforces documented field types and rejects unexpected properties before APITransaction construction. Required text fields must contain non-whitespace characters. Optional fields may be omitted or set to null where nullable is true."
       required:
         - transaction_reference
         - customer_id
@@ -261,25 +240,14 @@ components:
 
         customer_id:
           type: integer
-          description: |
-            Customer identifier.
-
-            The current validator checks that this value is an integer.
-            It does not enforce a positive minimum. Due to Python's integer
-            type behavior, a JSON boolean can also pass the current
-            isinstance(value, int) check.
+          description: "Customer identifier. Must be an integer; boolean values are rejected. No positive minimum is enforced."
           example: 1001
 
         amount:
           type: number
           minimum: 0
           exclusiveMinimum: true
-          description: |
-            Transaction amount. The current validator requires a numeric
-            value greater than zero.
-
-            The implementation does not explicitly check for all
-            non-finite numeric values.
+          description: "Transaction amount. Must be a finite numeric value greater than zero. Boolean values, NaN, and positive or negative infinity are rejected."
           example: 25000.00
 
         merchant_name:
@@ -300,53 +268,27 @@ components:
 
         payment_method:
           type: string
-          description: |
-            Supported values are CARD, TRANSFER, and USSD.
-
-            The application converts the supplied value to a string,
-            normalizes it to uppercase, and checks it against the
-            supported values.
+          description: "Must be a string. Matching is case-insensitive. Supported values are CARD, TRANSFER, and USSD."
           example: CARD
 
         device_type:
           type: string
-          description: |
-            Device type associated with the transaction.
-
-            Required by the request contract. The current ValidationService
-            does not independently enforce its type or non-empty value.
+          description: "Required non-empty string. Whitespace-only values are rejected."
           example: MOBILE
 
         location:
           type: string
-          description: |
-            Transaction location.
-
-            Required by the request contract. The current ValidationService
-            does not independently enforce its type or non-empty value.
+          description: "Required non-empty string. Whitespace-only values are rejected."
           example: Lagos, Nigeria
 
         ip_address:
           type: string
-          description: |
-            IPv4 or IPv6 address.
-
-            The current validator passes this value to Python's IP address
-            parser. Invalid address strings produce a validation error.
-            Certain non-string values may cause an uncaught TypeError.
+          description: "Must be a non-empty string containing a valid IPv4 or IPv6 address. Invalid and non-string values produce a validation error."
           example: 197.210.70.10
 
         status:
           type: string
-          description: |
-            Supported values are APPROVED and FAILED.
-
-            The field is required by ValidationService even though the
-            APITransaction dataclass defines a default value of APPROVED.
-
-            The application converts the supplied value to a string,
-            normalizes it to uppercase, and checks it against the
-            supported values.
+          description: "Must be a string. Matching is case-insensitive. Supported values are APPROVED and FAILED."
           example: APPROVED
 
         transaction_time:

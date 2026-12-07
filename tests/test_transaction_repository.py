@@ -577,3 +577,212 @@ def test_get_random_customer_id_consumes_all_scan_pages(
         "customer_id": 1001,
         "transaction_key": "key-001",
     }
+
+def _make_historical_transaction_item(reference, transaction_time):
+    return {
+        "customer_id": 1001,
+        "transaction_key": f"{transaction_time}#{reference}",
+        "transaction_reference": reference,
+        "amount": Decimal("100.00"),
+        "merchant_name": "Test Merchant",
+        "merchant_category": "Retail",
+        "payment_method": "Card",
+        "device_type": "Mobile",
+        "transaction_time": transaction_time,
+        "location": "Lagos",
+        "ip_address": "10.0.0.1",
+        "status": "APPROVED",
+    }
+
+
+def test_get_recent_transactions_consumes_all_query_pages(
+    repository,
+):
+    first_key = {
+        "customer_id": 1001,
+        "transaction_key": "2026-09-14T18:27:00+00:00#page-1",
+    }
+
+    repository.table.query.side_effect = [
+        {
+            "Items": [
+                _make_historical_transaction_item(
+                    "page-1",
+                    "2026-09-14T18:27:00+00:00",
+                ),
+            ],
+            "LastEvaluatedKey": first_key,
+        },
+        {
+            "Items": [
+                _make_historical_transaction_item(
+                    "page-2",
+                    "2026-09-14T18:29:00+00:00",
+                ),
+            ],
+        },
+    ]
+
+    result = repository.get_recent_transactions(
+        customer_id=1001,
+        transaction_time=datetime(
+            2026, 9, 14, 18, 30, tzinfo=UTC
+        ),
+    )
+
+    assert len(result) == 2
+    assert [
+        item.transaction_reference for item in result
+    ] == ["page-1", "page-2"]
+
+    assert repository.table.query.call_count == 2
+
+    first_call, second_call = (
+        repository.table.query.call_args_list
+    )
+
+    assert "ExclusiveStartKey" not in first_call.kwargs
+    assert second_call.kwargs["ExclusiveStartKey"] == first_key
+    assert (
+        first_call.kwargs["KeyConditionExpression"]
+        == second_call.kwargs["KeyConditionExpression"]
+    )
+    assert (
+        first_call.kwargs["ExpressionAttributeValues"]
+        == second_call.kwargs["ExpressionAttributeValues"]
+    )
+    assert first_call.kwargs["ScanIndexForward"] is True
+    assert second_call.kwargs["ScanIndexForward"] is True
+
+
+def test_get_recent_transactions_continues_after_empty_page(
+    repository,
+):
+    first_key = {
+        "customer_id": 1001,
+        "transaction_key": "2026-09-14T18:27:00+00:00#page-1",
+    }
+
+    repository.table.query.side_effect = [
+        {
+            "Items": [],
+            "LastEvaluatedKey": first_key,
+        },
+        {
+            "Items": [
+                _make_historical_transaction_item(
+                    "page-after-empty",
+                    "2026-09-14T18:29:00+00:00",
+                ),
+            ],
+        },
+    ]
+
+    result = repository.get_recent_transactions(
+        customer_id=1001,
+        transaction_time=datetime(
+            2026, 9, 14, 18, 30, tzinfo=UTC
+        ),
+    )
+
+    assert len(result) == 1
+    assert result[0].transaction_reference == "page-after-empty"
+    assert repository.table.query.call_count == 2
+    assert (
+        repository.table.query.call_args_list[1]
+        .kwargs["ExclusiveStartKey"]
+        == first_key
+    )
+
+
+def test_get_recent_transactions_propagates_later_page_error(
+    repository,
+):
+    first_key = {
+        "customer_id": 1001,
+        "transaction_key": "2026-09-14T18:27:00+00:00#page-1",
+    }
+
+    repository.table.query.side_effect = [
+        {
+            "Items": [],
+            "LastEvaluatedKey": first_key,
+        },
+        RuntimeError("DynamoDB later page failed"),
+    ]
+
+    with pytest.raises(
+        RuntimeError,
+        match="DynamoDB later page failed",
+    ):
+        repository.get_recent_transactions(
+            customer_id=1001,
+            transaction_time=datetime(
+                2026, 9, 14, 18, 30, tzinfo=UTC
+            ),
+        )
+
+    assert repository.table.query.call_count == 2
+
+
+def test_transaction_item_builds_expected_item(transaction):
+    item = TransactionRepository._transaction_item(transaction)
+
+    assert item == {
+        "customer_id": 1001,
+        "transaction_key": (
+            "2026-09-14T18:30:00+00:00#txn-001"
+        ),
+        "transaction_reference": "txn-001",
+        "amount": Decimal("150.75"),
+        "merchant_name": "Test Merchant",
+        "merchant_category": "Retail",
+        "payment_method": "Card",
+        "device_type": "Mobile",
+        "transaction_time": "2026-09-14T18:30:00+00:00",
+        "location": "Lagos",
+        "ip_address": "192.168.1.10",
+        "status": "APPROVED",
+    }
+
+
+def test_transaction_item_normalizes_naive_datetime(transaction):
+    transaction.transaction_time = datetime(
+        2026,
+        9,
+        14,
+        18,
+        30,
+    )
+
+    item = TransactionRepository._transaction_item(transaction)
+
+    assert item["transaction_time"] == (
+        "2026-09-14T18:30:00+00:00"
+    )
+    assert item["transaction_key"] == (
+        "2026-09-14T18:30:00+00:00#txn-001"
+    )
+
+
+def test_insert_transaction_uses_shared_item_builder(
+    repository,
+    transaction,
+):
+    expected_item = {
+        "customer_id": 1001,
+        "transaction_reference": "txn-001",
+    }
+
+    with patch.object(
+        repository,
+        "_transaction_item",
+        return_value=expected_item,
+    ) as item_builder:
+        result = repository.insert_transaction(transaction)
+
+    item_builder.assert_called_once_with(transaction)
+    repository.table.put_item.assert_called_once_with(
+        Item=expected_item
+    )
+    assert result == "txn-001"

@@ -1,0 +1,83 @@
+# Security and Deployment Safeguards
+
+## Authentication and secrets
+
+- API requests use a custom REQUEST authorizer.
+- The authorizer validates the bearer token using a secret stored in AWS Secrets Manager.
+- Never commit credentials, tokens, secret values, or private keys.
+- Never print secret values into terminal output, logs, test reports, or handoff documents.
+- Preserve least-privilege IAM permissions.
+
+## Production environment reference
+
+The following details describe the previously observed production environment. They are reference information, not authorization to access or change it.
+
+- AWS account: 619240106198
+- Region: eu-west-1
+- SAM stack: sentineliq
+- API Gateway REST API: 5a6400nk92
+- API stage: Prod
+- Endpoint: https://5a6400nk92.execute-api.eu-west-1.amazonaws.com/Prod
+- Scoring route: POST /score
+- Custom authorizer: RuztIQApiAuthorizer
+- DynamoDB tables: Transactions, CustomerProfiles, FraudResults
+
+Verify account identity, region, resource identifiers, configuration, and live status independently before any operational work. Do not assume the candidate code is deployed.
+
+## Data protection and recovery
+
+DynamoDB point-in-time recovery and retained backups were previously reported as enabled or configured. This does not establish that a complete recovery window exists or that restoration has been tested.
+
+A previous recovery exercise identified a protected local recovery directory:
+
+/private/tmp/ruztiq-prod-recovery-9abrv6rd
+
+Do not delete, overwrite, move, or modify recovery assets without explicit approval. Do not expose backup contents or sensitive identifiers unnecessarily.
+
+A backup is not a tested disaster-recovery procedure. Any recovery exercise must define its scope, target, data-integrity checks, and rollback plan before execution.
+
+## Demonstration environment
+
+A demonstration environment must be separate from production.
+
+Before creating one, define and verify separate:
+- API Gateway API and stage
+- Lambda functions and execution roles
+- DynamoDB tables
+- Authentication secret
+- CloudWatch log groups, metrics, and alarms
+
+Use synthetic demonstration data only. Do not copy production customer data or credentials into the demo environment.
+
+Creating or deploying this environment requires explicit approval.
+
+## AWS change approval protocol
+
+Before any AWS write operation:
+
+1. State the exact AWS account and region.
+2. Verify the active caller identity.
+3. Identify every resource that will be changed.
+4. Inspect the proposed template, build output, and change set.
+5. Explain IAM, data, availability, replacement, and deletion impacts.
+6. Define rollback and recovery steps.
+7. Present the exact proposed actions and wait for explicit approval.
+
+Stop if the account, region, resource identity, change set, or expected impact differs from the approved plan.
+
+## Prohibited without explicit approval
+
+- Production deployments.
+- Changes to API Gateway, Lambda, IAM, DynamoDB, Secrets Manager, or CloudWatch.
+- Backup, recovery, or retention changes.
+- Resource deletion or replacement.
+- Creation or deployment of a demonstration environment.
+- Git push, merge, release, or publication.
+
+Local read-only inspection and local testing may proceed within the repository safeguards in AGENTS.md.
+
+## Ambiguous transaction outcomes
+
+A DynamoDB transaction may commit even when the caller experiences a timeout or transport failure. Do not interpret every transport error as proof of rollback.
+
+Preserve the original error. Use the same transaction_reference when safely retrying so idempotency can identify an already persisted result. Do not introduce blind retries with a new transaction reference.
