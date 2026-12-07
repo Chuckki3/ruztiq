@@ -1,0 +1,261 @@
+"""
+End-to-end persistence tests against an emulated DynamoDB (moto).
+
+Unlike the unit tests, nothing here mocks boto3. Requests travel through
+the real boto3 serialisation layer, the real TransactWriteItems call and
+real condition expressions, against tables built from the key schemas in
+infrastructure/template.yaml. This is the layer where the original
+double-serialisation bug lived, so these tests exist to keep it covered.
+"""
+
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+import boto3
+import pytest
+import yaml
+
+moto = pytest.importorskip("moto")
+
+TEMPLATE = Path(__file__).resolve().parents[1] / "infrastructure" / "template.yaml"
+
+
+class _CloudFormationLoader(yaml.SafeLoader):
+    """SafeLoader that tolerates CloudFormation short-form tags (!Ref, ...)."""
+
+
+_CloudFormationLoader.add_multi_constructor(
+    "!", lambda loader, suffix, node: None
+)
+
+
+def _table_definitions():
+    template = yaml.load(TEMPLATE.read_text(), Loader=_CloudFormationLoader)
+    for resource in template["Resources"].values():
+        if resource.get("Type") == "AWS::DynamoDB::Table":
+            props = resource["Properties"]
+            yield {
+                "TableName": props["TableName"],
+                "AttributeDefinitions": props["AttributeDefinitions"],
+                "KeySchema": props["KeySchema"],
+                "BillingMode": "PAY_PER_REQUEST",
+            }
+
+
+@pytest.fixture
+def dynamodb(monkeypatch):
+    for name, value in {
+        "AWS_DEFAULT_REGION": "eu-west-1",
+        "AWS_REGION_NAME": "eu-west-1",
+        "AWS_ACCESS_KEY_ID": "testing",
+        "AWS_SECRET_ACCESS_KEY": "testing",
+        "AWS_SESSION_TOKEN": "testing",
+    }.items():
+        monkeypatch.setenv(name, value)
+    for name in ("FRAUD_RESULTS_TABLE", "CUSTOMER_PROFILES_TABLE", "TRANSACTIONS_TABLE"):
+        monkeypatch.delenv(name, raising=False)
+
+    with moto.mock_aws():
+        client = boto3.client("dynamodb", region_name="eu-west-1")
+        definitions = list(_table_definitions())
+        assert {d["TableName"] for d in definitions} == {
+            "Transactions",
+            "CustomerProfiles",
+            "FraudResults",
+        }
+        for definition in definitions:
+            client.create_table(**definition)
+
+        with patch("src.services.pipeline_service.MetricsService"), patch(
+            "src.repositories.fraud_repository.MetricsService"
+        ):
+            yield client
+
+
+def make_transaction(reference="TXN-INT-001", customer_id=1001, **overrides):
+    from src.models.transaction import Transaction
+
+    fields = dict(
+        customer_id=customer_id,
+        transaction_reference=reference,
+        amount=2500.75,
+        merchant_name="Shoprite",
+        merchant_category="Groceries",
+        payment_method="CARD",
+        device_type="MOBILE",
+        transaction_time=datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc),
+        location="Abuja",
+        ip_address="102.89.1.10",
+        status="APPROVED",
+    )
+    fields.update(overrides)
+    return Transaction(**fields)
+
+
+def count(client, table):
+    return client.scan(TableName=table, Select="COUNT")["Count"]
+
+
+def raw_item(client, table, key):
+    return client.get_item(TableName=table, Key=key, ConsistentRead=True)["Item"]
+
+
+# ----------------------------------------------------------------------
+# Wire format
+# ----------------------------------------------------------------------
+
+
+def test_new_transaction_commits_all_three_records(dynamodb):
+    from src.services.pipeline_service import PipelineService
+
+    result = PipelineService().process_existing_transaction(make_transaction())
+
+    assert result["decision"]["decision"] in {"APPROVE", "REVIEW", "DECLINE"}
+    assert count(dynamodb, "FraudResults") == 1
+    assert count(dynamodb, "Transactions") == 1
+    assert count(dynamodb, "CustomerProfiles") == 1
+
+
+def test_attributes_are_stored_with_native_dynamodb_types(dynamodb):
+    """Regression: items were double-encoded, e.g. {"M": {"S": {"S": ...}}}."""
+    from src.services.pipeline_service import PipelineService
+
+    PipelineService().process_existing_transaction(make_transaction())
+
+    fraud = raw_item(
+        dynamodb, "FraudResults", {"transaction_reference": {"S": "TXN-INT-001"}}
+    )
+    assert fraud["transaction_reference"] == {"S": "TXN-INT-001"}
+    assert "N" in fraud["risk_score"]
+
+    profile = raw_item(dynamodb, "CustomerProfiles", {"customer_id": {"N": "1001"}})
+    assert profile["customer_id"] == {"N": "1001"}
+    assert profile["version"] == {"N": "1"}
+
+    transactions = dynamodb.query(
+        TableName="Transactions",
+        KeyConditionExpression="customer_id = :c",
+        ExpressionAttributeValues={":c": {"N": "1001"}},
+    )["Items"]
+    assert len(transactions) == 1
+    assert transactions[0]["amount"] == {"N": "2500.75"}
+    assert "S" in transactions[0]["transaction_key"]
+
+    # No attribute anywhere should be a map that wraps a type descriptor.
+    for item in (fraud, profile, transactions[0]):
+        for name, value in item.items():
+            if "M" in value:
+                assert not set(value["M"]) & {"S", "N", "BOOL", "L", "M"}, name
+
+
+def test_stored_records_read_back_through_repositories(dynamodb):
+    from src.repositories.customer_profile_repository import (
+        CustomerProfileRepository,
+    )
+    from src.repositories.fraud_repository import FraudRepository
+    from src.services.pipeline_service import PipelineService
+
+    result = PipelineService().process_existing_transaction(make_transaction())
+
+    stored = FraudRepository().get_result("TXN-INT-001", consistent_read=True)
+    assert stored is not None
+    assert stored["fraud_result"].risk_score == result["fraud_result"].risk_score
+    assert stored["decision"]["decision"] == result["decision"]["decision"]
+
+    profile = CustomerProfileRepository().get_profile(1001, consistent_read=True)
+    assert profile.version == 1
+    assert profile.total_transactions == 1
+    assert "MOBILE" in profile.known_devices
+
+
+# ----------------------------------------------------------------------
+# Idempotency and versioning
+# ----------------------------------------------------------------------
+
+
+def test_repeated_reference_returns_original_result_without_new_writes(dynamodb):
+    from src.services.pipeline_service import PipelineService
+
+    pipeline = PipelineService()
+    first = pipeline.process_existing_transaction(make_transaction())
+    second = pipeline.process_existing_transaction(make_transaction())
+
+    assert second["decision"]["decision"] == first["decision"]["decision"]
+    assert count(dynamodb, "FraudResults") == 1
+    assert count(dynamodb, "Transactions") == 1
+    profile = raw_item(dynamodb, "CustomerProfiles", {"customer_id": {"N": "1001"}})
+    assert profile["version"] == {"N": "1"}
+    assert profile["total_transactions"] == {"N": "1"}
+
+
+def test_successive_transactions_advance_profile_version(dynamodb):
+    from src.services.pipeline_service import PipelineService
+
+    pipeline = PipelineService()
+    for index in range(3):
+        pipeline.process_existing_transaction(
+            make_transaction(
+                reference=f"TXN-SEQ-{index}",
+                transaction_time=datetime(2026, 12, 7, 12, index * 10, tzinfo=timezone.utc),
+            )
+        )
+
+    profile = raw_item(dynamodb, "CustomerProfiles", {"customer_id": {"N": "1001"}})
+    assert profile["version"] == {"N": "3"}
+    assert profile["total_transactions"] == {"N": "3"}
+    assert count(dynamodb, "Transactions") == 3
+
+
+def test_legacy_profile_without_version_is_migrated(dynamodb):
+    from src.services.pipeline_service import PipelineService
+
+    dynamodb.put_item(
+        TableName="CustomerProfiles",
+        Item={
+            "customer_id": {"N": "1001"},
+            "total_transactions": {"N": "2"},
+            "total_amount": {"N": "5000"},
+            "known_devices": {"L": [{"S": "MOBILE"}]},
+        },
+    )
+
+    PipelineService().process_existing_transaction(make_transaction())
+
+    profile = raw_item(dynamodb, "CustomerProfiles", {"customer_id": {"N": "1001"}})
+    assert profile["version"] == {"N": "1"}
+    assert profile["total_transactions"] == {"N": "3"}
+
+
+def test_stale_profile_version_is_rejected_by_dynamodb(dynamodb):
+    """The version condition is enforced by DynamoDB, not only in Python."""
+    from botocore.exceptions import ClientError
+
+    from src.models.customer_profile import CustomerProfile
+    from src.repositories.fraud_repository import FraudRepository
+    from src.services.pipeline_service import PipelineService
+
+    PipelineService().process_existing_transaction(make_transaction())
+
+    stale = CustomerProfile(customer_id=1001, version=0)
+    pipeline = PipelineService()
+    transaction = make_transaction(reference="TXN-STALE")
+
+    with pytest.raises(ClientError) as raised:
+        FraudRepository().persist_transaction_atomically(
+            result=pipeline.fraud_engine.evaluate(transaction, stale, velocity_result={}),
+            decision={
+                "decision": "APPROVE",
+                "decision_reason": "test",
+                "risk_score": 0,
+                "risk_level": "LOW",
+                "is_fraud": False,
+                "velocity_violation": False,
+            },
+            profile=stale,
+            transaction=transaction,
+        )
+
+    assert PipelineService._is_profile_version_conflict(raised.value)
+    assert count(dynamodb, "FraudResults") == 1
+    assert count(dynamodb, "Transactions") == 1

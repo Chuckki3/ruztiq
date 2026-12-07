@@ -6,7 +6,6 @@ from decimal import Decimal
 from time import perf_counter
 
 import boto3
-from boto3.dynamodb.types import TypeSerializer
 from botocore.exceptions import (
     ClientError,
     ConnectTimeoutError,
@@ -409,14 +408,6 @@ class FraudRepository:
             raise
 
     @staticmethod
-    def _serialize_item(item):
-        serializer = TypeSerializer()
-        return {
-            name: serializer.serialize(value)
-            for name, value in item.items()
-        }
-
-    @staticmethod
     def _cancellation_code(exc, action_index):
         """Return a valid reason code, or ``None`` when it is unavailable."""
         try:
@@ -558,24 +549,25 @@ class FraudRepository:
             transaction
         )
 
+        # ``self.dynamodb`` is a boto3 *resource*, so its
+        # ``meta.client`` already converts native Python values
+        # (str, int, Decimal, list, dict) into DynamoDB's typed
+        # wire format. Items and expression values must therefore
+        # be passed as plain Python values. Serializing them here
+        # as well would double-encode every attribute
+        # (e.g. {"M": {"S": {"S": "TXN-1"}}}) and DynamoDB would
+        # reject the whole transaction with a key type mismatch.
         profile_action = {
             "TableName": profile_table_name,
-            "Item": self._serialize_item(profile_item),
+            "Item": profile_item,
             **profile_write,
         }
-        if "ExpressionAttributeValues" in profile_action:
-            profile_action["ExpressionAttributeValues"] = {
-                name: TypeSerializer().serialize(value)
-                for name, value in profile_action[
-                    "ExpressionAttributeValues"
-                ].items()
-            }
 
         transact_items = [
             {
                 "Put": {
                     "TableName": fraud_table_name,
-                    "Item": self._serialize_item(fraud_item),
+                    "Item": fraud_item,
                     "ConditionExpression": (
                         "attribute_not_exists("
                         "transaction_reference)"
@@ -586,7 +578,7 @@ class FraudRepository:
             {
                 "Put": {
                     "TableName": transactions_table_name,
-                    "Item": self._serialize_item(transaction_item),
+                    "Item": transaction_item,
                 }
             },
         ]
