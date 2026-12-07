@@ -8,7 +8,7 @@ so the history of this file is the history of the work.
 live transactions, and its decisions are compared with confirmed outcomes
 before any decision is enforced.
 
-**Last updated:** 2026-12-08, PR `feat/alarm-notifications` (P4)
+**Last updated:** 2026-12-08, PR `feat/log-retention`
 
 ## Summary
 
@@ -20,7 +20,7 @@ before any decision is enforced.
 | Concurrency safety | ✅ Conflicts rescore (B2); velocity counts bursts in any order (B8) |
 | Deployability (staging) | ✅ Staging stack `ruztiq-staging` live; end-to-end smoke test passed |
 | Client onboarding (auth, docs) | ✅ Per-client keys live in staging (P3); partner guide written (P6) |
-| Operations (alerts, recovery) | 🔧 Alarm notifications in code (P4); recovery drill open (P7) |
+| Operations (alerts, recovery) | 🔧 Alarm emails live in staging (P4); log retention in code; recovery drill open (P7) |
 | Shadow-mode pilot | Not started |
 
 Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
@@ -45,10 +45,11 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | P1 | Isolated staging stack with synthetic data | ✅ Deployed 2026-12-07 per `docs/STAGING_DEPLOYMENT_PLAN.md`: 17 resources, all `+ Add`, `CREATE_COMPLETE`; production stack and tables unchanged |
 | P2 | Authenticated end-to-end smoke test through API Gateway | ✅ 2026-12-07, 6/6: no token 401; wrong token 403; valid 200 APPROVE; replay 200 identical (idempotent); negative amount 400; reference with a space 400. Staging held exactly 1 result, 1 transaction, profile v1 |
 | P3 | Per-client API keys (replace the single shared token) | ✅ Code: `ApiClients` table (hashed secrets), authorizer identifies the client, results attributed, cross-client reference reuse → 409, `scripts/manage_api_clients.py`. Legacy token still accepted until `AllowLegacySharedToken=false`. Production diff: additions only. **Live in staging 2026-12-07** (change set: 1 Add, 5 Modify, no Remove or Replace); verified end to end, see the log |
-| P4 | Alarms wired to SNS/email | ✅ Code: SNS topic per stack, email subscription from `ALARM_EMAIL` (never committed), all 6 alarms notify on ALARM and OK, new authorizer-errors alarm. Production diff: additions only. Not yet deployed |
+| P4 | Alarms wired to SNS/email | ✅ Code: SNS topic per stack, email subscription from `ALARM_EMAIL` (never committed), all 6 alarms notify on ALARM and OK, new authorizer-errors alarm. Production diff: additions only. **Live in staging 2026-12-08**: subscription confirmed, test ALARM email received |
 | P5 | Feedback endpoint for confirmed fraud, to measure precision/recall | ⏳ |
 | P6 | Partner integration guide (shadow mode, retries, error codes) | ✅ `docs/INTEGRATION_GUIDE.md` |
 | P7 | Tested recovery procedure (restore from PITR into a scratch table) | ⏳ |
+| P9 | Bounded log retention | ✅ Code: stack-owned log groups, `LogRetentionDays` (default 90). Old implicit groups need a one-off retention command (see `SECURITY_AND_DEPLOYMENT.md`). Not yet deployed |
 | P8 | Tenant-scoped customer data, so several partners can share one environment. Until then, one environment per partner (DECISIONS §17) | ⏳ |
 
 ## Housekeeping
@@ -76,7 +77,9 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | 2026-12-07 | `main` @ `5ad16e4` | `sam build` (SAM CLI 1.164.0), staging deploy | Build succeeded; `ruztiq-staging` `CREATE_COMPLETE` |
 | 2026-12-07 | `ruztiq-staging` | Authenticated smoke test through API Gateway | 6/6 passed; production `sentineliq` unchanged (`UPDATE_COMPLETE`, last updated 2026-09-24) |
 | 2026-12-07 | `feat/per-client-api-keys` (PR #8) | `pytest`, GitHub CI | 438 passed; CI passed |
-| 2026-12-08 | `feat/alarm-notifications` | `pytest`, `pyflakes`, `cfn-lint`, `deploy.sh` with a stub `sam`, resolved-template diff | 450 passed; production diff additions only (176 existing properties unchanged) |
+| 2026-12-08 | `feat/alarm-notifications` (PR #10) | `pytest`, GitHub CI | 450 passed; CI passed |
+| 2026-12-08 | `ruztiq-staging` @ `4f14982` | Alarm email test (`set-alarm-state` on Authorizer-Errors) | Subscription confirmed; ALARM email received |
+| 2026-12-08 | `feat/log-retention` | `pytest`, `pyflakes`, `cfn-lint`, resolved-template diff | 453 passed; production: 2 new log groups, `LoggingConfig` added to both Lambdas, nothing changed or removed |
 | 2026-12-07 | `ruztiq-staging` @ `cb41844` | Per-client key test through API Gateway | Client key 200; replay identical 200; other client reusing the reference 409 (nothing written); legacy token 200 (attributed `legacy`); key revoked before use 403; forged key 403; stored result attributed to its client; test keys revoked. Production unchanged |
 
 `sam build` has not been run in this environment (SAM CLI not installed).

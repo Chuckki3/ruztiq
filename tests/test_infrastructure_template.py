@@ -428,3 +428,37 @@ def test_deploy_warns_when_alarm_email_missing(fake_sam):
     assert "alarms will notify nobody" in result.stderr
     deploy = next(call for call in calls if call.startswith("deploy"))
     assert "AlarmEmail" not in deploy
+
+
+# ----------------------------------------------------------------------
+# Log retention
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "function,log_group",
+    [
+        ("RuztIQApiAuthorizerFunction", "AuthorizerLogGroup"),
+        ("FraudDetectionFunction", "FraudDetectionLogGroup"),
+    ],
+)
+def test_each_lambda_logs_to_a_stack_owned_group_with_retention(template, function, log_group):
+    properties = template["Resources"][function]["Properties"]
+    assert properties["LoggingConfig"] == {"LogGroup": Intrinsic("Ref", log_group)}
+
+    group = template["Resources"][log_group]
+    assert group["Type"] == "AWS::Logs::LogGroup"
+    assert group["Properties"]["RetentionInDays"] == Intrinsic("Ref", "LogRetentionDays")
+    assert group["DeletionPolicy"] == "Retain"
+
+    # Never the implicit /aws/lambda/<name> group, which already exists.
+    name = Resolver(template, stack_name="ruztiq-staging").resolve(
+        group["Properties"]["LogGroupName"]
+    )
+    assert name.startswith("/ruztiq/ruztiq-staging/")
+
+
+def test_log_retention_defaults_to_90_days(template):
+    parameter = template["Parameters"]["LogRetentionDays"]
+    assert parameter["Default"] == 90
+    assert 90 in parameter["AllowedValues"]
