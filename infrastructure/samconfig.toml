@@ -13,3 +13,17 @@ image_repositories = []
 
 [default.global.parameters]
 region = "eu-west-1"
+
+# Isolated staging environment: separate stack, API, Lambdas, alarms and
+# tables (Transactions-staging, ...). Deploy with ./infrastructure/deploy.sh staging
+[staging.deploy.parameters]
+stack_name = "ruztiq-staging"
+resolve_s3 = true
+s3_prefix = "ruztiq-staging"
+region = "eu-west-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+image_repositories = []
+
+[staging.global.parameters]
+region = "eu-west-1"

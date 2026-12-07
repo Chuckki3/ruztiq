@@ -1,5 +1,6 @@
 import boto3
 import logging
+import os
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -14,7 +15,10 @@ class MetricsService:
     Publishes custom CloudWatch metrics for RuztIQ.
     """
 
-    NAMESPACE = "RuztIQ"
+    # Each environment publishes to its own namespace (set by the
+    # template: "RuztIQ" in production, "RuztIQ-staging" in staging), so
+    # test traffic never appears in production metrics.
+    NAMESPACE = os.environ.get("METRICS_NAMESPACE", "RuztIQ")
 
     @classmethod
     def publish_metric(

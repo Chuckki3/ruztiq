@@ -1,6 +1,26 @@
 #!/bin/bash
 
-set -e
+set -euo pipefail
+
+# Usage:
+#   ./infrastructure/deploy.sh            # production (stack: sentineliq)
+#   ./infrastructure/deploy.sh staging    # isolated staging (stack: ruztiq-staging)
+ENVIRONMENT="${1:-production}"
+
+case "$ENVIRONMENT" in
+    production)
+        CONFIG_ENV="default"
+        RESOURCE_NAME_SUFFIX=""
+        ;;
+    staging)
+        CONFIG_ENV="staging"
+        RESOURCE_NAME_SUFFIX="-staging"
+        ;;
+    *)
+        echo "Unknown environment: $ENVIRONMENT (expected production or staging)" >&2
+        exit 1
+        ;;
+esac
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -14,6 +34,28 @@ BUILT_TEMPLATE="$PROJECT_ROOT/.aws-sam/build/template.yaml"
 if [ -z "${API_AUTH_SECRET_ARN:-}" ]; then
     echo "API_AUTH_SECRET_ARN is not set. Export the secret ARN before deploying." >&2
     exit 1
+fi
+
+# Each environment must use its own token. A staging deploy refuses any
+# secret whose name does not say "staging", so it can never be pointed
+# at the production secret by mistake.
+if [ "$ENVIRONMENT" = "staging" ]; then
+    case "$API_AUTH_SECRET_ARN" in
+        *staging*) ;;
+        *)
+            echo "Refusing staging deploy: API_AUTH_SECRET_ARN must name a staging secret." >&2
+            exit 1
+            ;;
+    esac
+fi
+
+echo "Environment: $ENVIRONMENT (samconfig: $CONFIG_ENV, table suffix: '${RESOURCE_NAME_SUFFIX}')"
+
+# Production passes no ResourceNameSuffix, so the template default (empty)
+# applies and production table names stay exactly as they are today.
+PARAMETER_OVERRIDES=("ApiAuthSecretArn=$API_AUTH_SECRET_ARN")
+if [ -n "$RESOURCE_NAME_SUFFIX" ]; then
+    PARAMETER_OVERRIDES+=("ResourceNameSuffix=$RESOURCE_NAME_SUFFIX")
 fi
 
 SYMLINKS="$(cd "$PROJECT_ROOT" && find src -type l -print)"
@@ -38,7 +80,8 @@ echo "========================================"
 sam deploy \
     --template-file "$BUILT_TEMPLATE" \
     --config-file "$CONFIG" \
-    --parameter-overrides "ApiAuthSecretArn=$API_AUTH_SECRET_ARN"
+    --config-env "$CONFIG_ENV" \
+    --parameter-overrides "${PARAMETER_OVERRIDES[@]}"
 
 echo
 echo "========================================"

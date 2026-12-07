@@ -10,7 +10,26 @@ Description: >
 Parameters:
   ApiAuthSecretArn:
     Type: String
-    Description: ARN of the RuztIQ API authentication secret in AWS Secrets Manager
+    Description: >
+      ARN of the RuztIQ API authentication secret in AWS Secrets Manager.
+      Each environment must use its own secret.
+
+  ResourceNameSuffix:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^-[a-z0-9-]{1,20}$"
+    ConstraintDescription: >
+      Empty for production, or a hyphen followed by 1-20 lowercase
+      letters, digits or hyphens (for example -staging).
+    Description: >
+      Appended to DynamoDB table names so another environment can run
+      in the same account. Leave EMPTY for production: production table
+      names must stay exactly Transactions, CustomerProfiles and
+      FraudResults, because renaming a table makes CloudFormation
+      replace it.
+
+Conditions:
+  IsProduction: !Equals [!Ref ResourceNameSuffix, ""]
 
 Globals:
   Api:
@@ -35,9 +54,9 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      TableName: Transactions
+      TableName: !Sub "Transactions${ResourceNameSuffix}"
       BillingMode: PAY_PER_REQUEST
-      DeletionProtectionEnabled: true
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
@@ -61,9 +80,9 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      TableName: CustomerProfiles
+      TableName: !Sub "CustomerProfiles${ResourceNameSuffix}"
       BillingMode: PAY_PER_REQUEST
-      DeletionProtectionEnabled: true
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
@@ -83,9 +102,9 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      TableName: FraudResults
+      TableName: !Sub "FraudResults${ResourceNameSuffix}"
       BillingMode: PAY_PER_REQUEST
-      DeletionProtectionEnabled: true
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
@@ -121,7 +140,9 @@ Resources:
       Environment:
         Variables:
           AWS_REGION_NAME: !Ref AWS::Region
-          API_AUTH_SECRET_NAME: sentineliq/api/auth
+          # Secrets Manager accepts the ARN as SecretId, so the secret the
+          # authorizer reads is always the one its IAM policy allows.
+          API_AUTH_SECRET_NAME: !Ref ApiAuthSecretArn
 
   FraudDetectionFunction:
     Type: AWS::Serverless::Function
@@ -171,6 +192,7 @@ Resources:
           TRANSACTIONS_TABLE: !Ref TransactionsTable
           CUSTOMER_PROFILES_TABLE: !Ref CustomerProfilesTable
           FRAUD_RESULTS_TABLE: !Ref FraudResultsTable
+          METRICS_NAMESPACE: !Sub "RuztIQ${ResourceNameSuffix}"
 
   FraudDetectionFunctionErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
