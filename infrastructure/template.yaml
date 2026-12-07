@@ -49,6 +49,14 @@ Parameters:
       is committed to the repository. Empty means alarms still publish to
       the topic but nobody is subscribed.
 
+  LogRetentionDays:
+    Type: Number
+    Default: 90
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653]
+    Description: >
+      Days to keep Lambda logs before CloudWatch deletes them. Bounds
+      storage cost and how long any logged data is held.
+
 Conditions:
   HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
   IsProduction: !Equals [!Ref ResourceNameSuffix, ""]
@@ -166,6 +174,32 @@ Resources:
         - Key: Component
           Value: ApiClients
 
+  # Stack-owned log groups with a retention period. Named per stack, not
+  # /aws/lambda/<function>, because Lambda already created those groups
+  # implicitly; creating a group with an existing name would fail the
+  # deploy. Retained if the stack is deleted, like the tables.
+  AuthorizerLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "/ruztiq/${AWS::StackName}/authorizer"
+      RetentionInDays: !Ref LogRetentionDays
+      Tags:
+        - Key: Project
+          Value: RuztIQ
+
+  FraudDetectionLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "/ruztiq/${AWS::StackName}/fraud-detection"
+      RetentionInDays: !Ref LogRetentionDays
+      Tags:
+        - Key: Project
+          Value: RuztIQ
+
   RuztIQApiAuthorizerFunction:
     Type: AWS::Serverless::Function
     Metadata:
@@ -176,6 +210,8 @@ Resources:
       Runtime: python3.11
       Timeout: 10
       MemorySize: 128
+      LoggingConfig:
+        LogGroup: !Ref AuthorizerLogGroup
       Policies:
         - AWSLambdaBasicExecutionRole
         - Statement:
@@ -209,6 +245,8 @@ Resources:
       Runtime: python3.11
       Timeout: 60
       MemorySize: 256
+      LoggingConfig:
+        LogGroup: !Ref FraudDetectionLogGroup
 
       Events:
         ScoreTransaction:

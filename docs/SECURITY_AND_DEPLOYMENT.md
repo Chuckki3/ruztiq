@@ -79,6 +79,17 @@ AWS then sends a confirmation email; alerts only arrive after you click **Confir
 
 The 4XX alarm (≥ 5 client errors in 5 minutes) also fires when a partner's integration sends invalid requests or a wrong key. During a pilot, that is useful early warning.
 
+### Log retention
+
+Each Lambda writes to a stack-owned log group, `/ruztiq/<stack>/authorizer` and `/ruztiq/<stack>/fraud-detection`, kept for `LogRetentionDays` (default 90) and then deleted by CloudWatch. The groups are retained if the stack is deleted.
+
+Logs written before this change sit in the implicit `/aws/lambda/<function name>` groups, which have no retention period. To expire them too (an AWS write; run once per group after review):
+
+```bash
+aws logs put-retention-policy --region eu-west-1 --retention-in-days 90 \
+  --log-group-name /aws/lambda/<function name>
+```
+
 ## AWS change approval protocol
 
 Before any AWS write operation:
