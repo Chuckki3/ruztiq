@@ -8,7 +8,7 @@ so the history of this file is the history of the work.
 live transactions, and its decisions are compared with confirmed outcomes
 before any decision is enforced.
 
-**Last updated:** 2026-12-08, feedback endpoint live in staging
+**Last updated:** 2026-12-08, PR `feat/recovery-drill-and-load-test`
 
 ## Summary
 
@@ -48,7 +48,8 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | P4 | Alarms wired to SNS/email | ✅ Code: SNS topic per stack, email subscription from `ALARM_EMAIL` (never committed), all 6 alarms notify on ALARM and OK, new authorizer-errors alarm. Production diff: additions only. **Live in staging 2026-12-08**: subscription confirmed; test ALARM and recovery OK emails both received |
 | P5 | Feedback endpoint for confirmed fraud, to measure precision/recall | ✅ Code: `POST /feedback` (owner-only, 404 for unknown or foreign references, corrections replace), stored on the fraud result; `scripts/accuracy_report.py` (catch rate, precision, false-positive rate; flagged vs blocked; per client and date). Authorizer Allow widened to the stage so cached keys work on both routes. **Live in staging 2026-12-08**, verified end to end |
 | P6 | Partner integration guide (shadow mode, retries, error codes) | ✅ `docs/INTEGRATION_GUIDE.md` |
-| P7 | Tested recovery procedure (restore from PITR into a scratch table) | ⏳ |
+| P7 | Tested recovery procedure (restore from PITR into a scratch table) | 🔧 `scripts/recovery_drill.py` and `docs/RECOVERY_RUNBOOK.md` written and tested against emulated DynamoDB; first staging drill pending approval |
+| P10 | Load test through the real API | 🔧 `scripts/load_test.py` written and tested against a local server; first staging run pending approval |
 | P9 | Bounded log retention | ✅ Code: stack-owned log groups, `LogRetentionDays` (default 90). Old implicit groups need a one-off retention command (see `SECURITY_AND_DEPLOYMENT.md`). **Live in staging 2026-12-08** |
 | P8 | Tenant-scoped customer data, so several partners can share one environment. Until then, one environment per partner (DECISIONS §17) | ⏳ |
 
