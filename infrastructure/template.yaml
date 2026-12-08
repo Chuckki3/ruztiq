@@ -256,6 +256,13 @@ Resources:
             Method: post
             Auth:
               Authorizer: RuztIQApiAuthorizer
+        RecordFeedback:
+          Type: Api
+          Properties:
+            Path: /feedback
+            Method: post
+            Auth:
+              Authorizer: RuztIQApiAuthorizer
 
       Policies:
         - AWSLambdaBasicExecutionRole
@@ -278,6 +285,14 @@ Resources:
               Action:
                 - cloudwatch:PutMetricData
               Resource: "*"
+
+        # Feedback (P5) updates only the fraud result it belongs to.
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:UpdateItem
+              Resource:
+                - !GetAtt FraudResultsTable.Arn
 
       Environment:
         Variables:
