@@ -344,17 +344,18 @@ def alarms(template):
 def test_every_alarm_notifies_on_alarm_and_recovery(template):
     found = alarms(template)
 
-    assert len(found) == 6
+    assert len(found) == 7
     for logical_id, properties in found.items():
         assert properties["AlarmActions"] == [Intrinsic("Ref", "AlarmTopic")], logical_id
         assert properties["OKActions"] == [Intrinsic("Ref", "AlarmTopic")], logical_id
 
 
-def test_both_lambdas_have_error_alarms(template):
+@pytest.mark.parametrize("metric", ["Errors", "Throttles"])
+def test_both_lambdas_have_error_and_throttle_alarms(template, metric):
     watched = {
         properties["Dimensions"][0]["Value"]
         for properties in alarms(template).values()
-        if properties["Namespace"] == "AWS/Lambda" and properties["MetricName"] == "Errors"
+        if properties["Namespace"] == "AWS/Lambda" and properties["MetricName"] == metric
     }
     assert watched == {
         Intrinsic("Ref", "FraudDetectionFunction"),

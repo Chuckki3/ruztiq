@@ -83,6 +83,12 @@ The 4XX alarm (≥ 5 client errors in 5 minutes) also fires when a partner's int
 
 A new API Gateway deployment takes a short time to reach every API Gateway node. For about a minute after such a deploy, a request can still reach the previous deployment. A route it lacks then answers HTTP 403 with `Invalid key=value pair (missing equal-sign) in Authorization header`, which is API Gateway's response for an unknown route, not RuztIQ's. Observed once on staging on 2026-12-08, immediately after `/feedback` was added; five retries a minute later all behaved correctly. Wait a minute after such deploys before testing or handing over.
 
+### Lambda concurrency (account limit)
+
+Lambda's concurrent-execution limit is **per AWS account and region, shared by every stack**: production, staging and any partner environment compete for it. The load test on 2026-12-08 found this account limited to **10**. During a cold start, 10 requests per second needed more than 10 concurrent executions; 34 requests were throttled (18 scoring, 16 authorizer), and API Gateway returned each as HTTP 500. Warm, the same rate ran at 100%.
+
+The fix is a quota increase to the standard 1,000 (Service Quotas → AWS Lambda → Concurrent executions, quota code `L-B99A9384`, region `eu-west-1`). Both Lambdas have throttle alarms, so this cannot fail silently. Once the limit is raised, consider reserved concurrency for production so staging tests can never starve it.
+
 ### Log retention
 
 Each Lambda writes to a stack-owned log group, `/ruztiq/<stack>/authorizer` and `/ruztiq/<stack>/fraud-detection`, kept for `LogRetentionDays` (default 90) and then deleted by CloudWatch. The groups are retained if the stack is deleted.
