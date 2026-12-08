@@ -8,7 +8,7 @@ so the history of this file is the history of the work.
 live transactions, and its decisions are compared with confirmed outcomes
 before any decision is enforced.
 
-**Last updated:** 2026-12-08, PR `feat/feedback-endpoint` (P5)
+**Last updated:** 2026-12-08, feedback endpoint live in staging
 
 ## Summary
 
@@ -46,7 +46,7 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | P2 | Authenticated end-to-end smoke test through API Gateway | ✅ 2026-12-07, 6/6: no token 401; wrong token 403; valid 200 APPROVE; replay 200 identical (idempotent); negative amount 400; reference with a space 400. Staging held exactly 1 result, 1 transaction, profile v1 |
 | P3 | Per-client API keys (replace the single shared token) | ✅ Code: `ApiClients` table (hashed secrets), authorizer identifies the client, results attributed, cross-client reference reuse → 409, `scripts/manage_api_clients.py`. Legacy token still accepted until `AllowLegacySharedToken=false`. Production diff: additions only. **Live in staging 2026-12-07** (change set: 1 Add, 5 Modify, no Remove or Replace); verified end to end, see the log |
 | P4 | Alarms wired to SNS/email | ✅ Code: SNS topic per stack, email subscription from `ALARM_EMAIL` (never committed), all 6 alarms notify on ALARM and OK, new authorizer-errors alarm. Production diff: additions only. **Live in staging 2026-12-08**: subscription confirmed; test ALARM and recovery OK emails both received |
-| P5 | Feedback endpoint for confirmed fraud, to measure precision/recall | ✅ Code: `POST /feedback` (owner-only, 404 for unknown or foreign references, corrections replace), stored on the fraud result; `scripts/accuracy_report.py` (catch rate, precision, false-positive rate; flagged vs blocked; per client and date). Authorizer Allow widened to the stage so cached keys work on both routes. Not yet deployed |
+| P5 | Feedback endpoint for confirmed fraud, to measure precision/recall | ✅ Code: `POST /feedback` (owner-only, 404 for unknown or foreign references, corrections replace), stored on the fraud result; `scripts/accuracy_report.py` (catch rate, precision, false-positive rate; flagged vs blocked; per client and date). Authorizer Allow widened to the stage so cached keys work on both routes. **Live in staging 2026-12-08**, verified end to end |
 | P6 | Partner integration guide (shadow mode, retries, error codes) | ✅ `docs/INTEGRATION_GUIDE.md` |
 | P7 | Tested recovery procedure (restore from PITR into a scratch table) | ⏳ |
 | P9 | Bounded log retention | ✅ Code: stack-owned log groups, `LogRetentionDays` (default 90). Old implicit groups need a one-off retention command (see `SECURITY_AND_DEPLOYMENT.md`). **Live in staging 2026-12-08** |
@@ -80,7 +80,8 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | 2026-12-08 | `feat/alarm-notifications` (PR #10) | `pytest`, GitHub CI | 450 passed; CI passed |
 | 2026-12-08 | `ruztiq-staging` @ `4f14982` | Alarm email test (`set-alarm-state` on Authorizer-Errors) | Subscription confirmed; ALARM email received |
 | 2026-12-08 | `feat/log-retention` (PR #11) | `pytest`, GitHub CI | 453 passed; CI passed |
-| 2026-12-08 | `feat/feedback-endpoint` | `pytest`, `pyflakes`, `cfn-lint`, OpenAPI, resolved-template diff | 489 passed; see the PR |
+| 2026-12-08 | `feat/feedback-endpoint` (PR #13) | `pytest`, GitHub CI | 489 passed; CI passed |
+| 2026-12-08 | `ruztiq-staging` @ `930c264` | Deploy (2 Add, 6 Modify, 1 Delete: the superseded API deployment) and feedback test | Score 200; feedback straight after scoring 200 (stage-wide Allow works); other client 404 (×5, nothing changed); unknown reference 404; invalid outcome 400; correction 200; stored `LEGITIMATE`, 2 updates, owner correct, decision unchanged; accuracy report ran. One 403 from API Gateway seconds after the deploy (new deployment still propagating), see `SECURITY_AND_DEPLOYMENT.md`. Production unchanged |
 | 2026-12-08 | `ruztiq-staging` @ `ec2dde0` | Deploy (2 Add, 4 Modify, no Remove or Replace; alarm subscription untouched) and log check | Test request 200; both log groups 90-day retention and receiving logs; no DELETE events; recovery OK email received. Production unchanged |
 | 2026-12-07 | `ruztiq-staging` @ `cb41844` | Per-client key test through API Gateway | Client key 200; replay identical 200; other client reusing the reference 409 (nothing written); legacy token 200 (attributed `legacy`); key revoked before use 403; forged key 403; stored result attributed to its client; test keys revoked. Production unchanged |
 
