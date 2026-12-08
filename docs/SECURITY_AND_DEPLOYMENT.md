@@ -100,6 +100,10 @@ aws logs put-retention-policy --region eu-west-1 --retention-in-days 90 \
   --log-group-name /aws/lambda/<function name>
 ```
 
+## Automated staging deploys
+
+Merges to `main` can deploy to staging (never production) through GitHub Actions with short-lived OIDC credentials and an automatic change-set safety check. Setup and security properties: `docs/AUTOMATED_DEPLOYS.md`.
+
 ## AWS change approval protocol
 
 Before any AWS write operation:
