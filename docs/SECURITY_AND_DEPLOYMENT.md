@@ -79,6 +79,10 @@ AWS then sends a confirmation email; alerts only arrive after you click **Confir
 
 The 4XX alarm (≥ 5 client errors in 5 minutes) also fires when a partner's integration sends invalid requests or a wrong key. During a pilot, that is useful early warning.
 
+### After a deploy that adds or changes API routes
+
+A new API Gateway deployment takes a short time to reach every API Gateway node. For about a minute after such a deploy, a request can still reach the previous deployment. A route it lacks then answers HTTP 403 with `Invalid key=value pair (missing equal-sign) in Authorization header`, which is API Gateway's response for an unknown route, not RuztIQ's. Observed once on staging on 2026-12-08, immediately after `/feedback` was added; five retries a minute later all behaved correctly. Wait a minute after such deploys before testing or handing over.
+
 ### Log retention
 
 Each Lambda writes to a stack-owned log group, `/ruztiq/<stack>/authorizer` and `/ruztiq/<stack>/fraud-detection`, kept for `LogRetentionDays` (default 90) and then deleted by CloudWatch. The groups are retained if the stack is deleted.
