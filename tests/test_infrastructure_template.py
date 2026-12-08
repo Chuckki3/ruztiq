@@ -462,3 +462,37 @@ def test_log_retention_defaults_to_90_days(template):
     parameter = template["Parameters"]["LogRetentionDays"]
     assert parameter["Default"] == 90
     assert 90 in parameter["AllowedValues"]
+
+
+# ----------------------------------------------------------------------
+# Feedback endpoint (P5)
+# ----------------------------------------------------------------------
+
+
+def test_feedback_route_requires_the_authorizer(template):
+    events = template["Resources"]["FraudDetectionFunction"]["Properties"]["Events"]
+    routes = {
+        (event["Properties"]["Path"], event["Properties"]["Method"]): event["Properties"]["Auth"]
+        for event in events.values()
+        if event["Type"] == "Api"
+    }
+    assert set(routes) == {("/score", "post"), ("/feedback", "post")}
+    assert all(auth == {"Authorizer": "RuztIQApiAuthorizer"} for auth in routes.values())
+
+
+def test_update_item_is_limited_to_fraud_results(template):
+    function = template["Resources"]["FraudDetectionFunction"]["Properties"]
+    updates = [
+        statement
+        for policy in function["Policies"]
+        if isinstance(policy, dict)
+        for statement in policy.get("Statement", [])
+        if "dynamodb:UpdateItem" in statement.get("Action", [])
+    ]
+    assert updates == [
+        {
+            "Effect": "Allow",
+            "Action": ["dynamodb:UpdateItem"],
+            "Resource": [Intrinsic("GetAtt", "FraudResultsTable.Arn")],
+        }
+    ]

@@ -150,9 +150,11 @@ In shadow mode, RuztIQ **never blocks or delays a real payment**:
 3. Log RuztIQ's response next to your own outcome: reference, RuztIQ
    `decision`, `risk_score`, `reasons`, your decision, and any later
    chargeback or confirmed-fraud flag.
-4. Periodically share confirmed fraud cases (references are enough) with
-   the RuztIQ team, so RuztIQ's decisions can be measured against real
-   outcomes. A feedback endpoint for this is planned.
+4. Report confirmed outcomes with `POST /feedback` (§9) as they become
+   known: confirmed fraud, chargebacks and, ideally, transactions you
+   know to be legitimate. RuztIQ's decisions are then measured against
+   reality: how much fraud it catches, and how often it flags good
+   customers.
 
 Recommended settings: a 5-second client timeout, the retry policy above,
 and alerting if more than 1% of calls fail over an hour.
@@ -160,7 +162,39 @@ and alerting if more than 1% of calls fail over an hour.
 Moving from shadow mode to acting on `DECLINE` or `REVIEW` should be a
 joint decision, based on the measured results.
 
-## 9. Examples
+## 9. Reporting outcomes (`POST /feedback`)
+
+Send one request per transaction whose real outcome you learn, using the
+same endpoint host, key and headers as `/score`:
+
+```
+POST /feedback
+{
+  "transaction_reference": "HOSTCAP/2026/000123",
+  "outcome": "CONFIRMED_FRAUD",
+  "reported_at": "2026-12-20T09:15:00+01:00",
+  "note": "Customer disputed the payment"
+}
+```
+
+| Field | Required | Rules |
+|---|---|---|
+| `transaction_reference` | yes | A reference you previously sent to `/score` |
+| `outcome` | yes | `CONFIRMED_FRAUD`, `CHARGEBACK` or `LEGITIMATE` |
+| `reported_at` | no | When you learned the outcome; defaults to now |
+| `note` | no | ≤ 500 characters; no personal data |
+
+Responses: `200` `{"transaction_reference": "...", "outcome": "...", "recorded": true}`;
+`400` invalid request; `404` no transaction with that reference for your
+key. Reporting again for the same reference replaces the earlier outcome,
+so corrections are simple. Outcomes never change RuztIQ's stored decision;
+they are used to measure it. Retries are safe: retry `429` and `5xx` the
+same way as for `/score`.
+
+The more outcomes you report, including `LEGITIMATE` ones, the more
+precise the accuracy figures from the pilot will be.
+
+## 10. Examples
 
 ### curl
 
@@ -250,7 +284,7 @@ export async function scoreTransaction(payload, attempts = 3) {
 }
 ```
 
-## 10. Data handling
+## 11. Data handling
 
 RuztIQ stores, per transaction: the request fields used for scoring, the
 result and decision, and your client identifier. Per customer, it stores a
@@ -263,7 +297,7 @@ names, phone numbers, BVNs or card numbers; the API has no fields for
 them. Retention periods and deletion requests are agreed per partner
 before the pilot.
 
-## 11. Go-live checklist
+## 12. Go-live checklist
 
 - [ ] Key stored in your secrets manager, never in code or logs
 - [ ] Unique `transaction_reference` per transaction; retries reuse it
@@ -272,4 +306,4 @@ before the pilot.
 - [ ] 5-second timeout; retry only `429`/`5xx`/timeouts; no retry on `400`/`401`/`403`/`409`
 - [ ] RuztIQ responses logged next to your own decisions
 - [ ] Test requests pass: a valid transaction (`200`), the same request again (identical `200`), a negative amount (`400`), a wrong key (`403`)
-- [ ] Agreed process for sharing confirmed fraud cases
+- [ ] Confirmed outcomes reported with `POST /feedback` (test: report an outcome for one of your test transactions and get `200`)

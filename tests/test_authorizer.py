@@ -77,7 +77,7 @@ def test_authorizer_allows_valid_token(mock_get_token, method_arn):
     )
     assert (
         result["policyDocument"]["Statement"][0]["Resource"]
-        == method_arn
+        == method_arn.rsplit("/", 2)[0] + "/*/*"
     )
 
     mock_get_token.assert_called_once()
@@ -178,3 +178,28 @@ def test_get_api_token_rejects_missing_token(
     with pytest.raises(ValueError):
         authorizer._get_api_token()
 
+
+
+
+@pytest.mark.parametrize(
+    "method_arn,expected",
+    [
+        (
+            "arn:aws:execute-api:eu-west-1:123456789012:abcdef1234/Prod/POST/score",
+            "arn:aws:execute-api:eu-west-1:123456789012:abcdef1234/Prod/*/*",
+        ),
+        (
+            "arn:aws:execute-api:eu-west-1:123456789012:abcdef1234/Prod/POST/feedback",
+            "arn:aws:execute-api:eu-west-1:123456789012:abcdef1234/Prod/*/*",
+        ),
+        ("*", "*"),
+        ("not-an-arn", "not-an-arn"),
+    ],
+)
+def test_allow_covers_every_route_of_the_stage(method_arn, expected):
+    """A cached Allow for /score must also admit the same key on /feedback."""
+    from src.lambda_function.authorizer import _allow_policy
+
+    policy = _allow_policy("client", method_arn)
+
+    assert policy["policyDocument"]["Statement"][0]["Resource"] == expected

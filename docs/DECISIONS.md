@@ -79,3 +79,13 @@ If a different client sends an already-stored `transaction_reference`, the API r
 ## 17. One environment per partner until data is tenant-scoped
 
 Customer profiles and velocity history are keyed by `customer_id` alone. Two partners sending the same `customer_id` to one environment would share profile history. Until profiles are scoped per client (tracker item P8), each partner gets its own environment (`ResourceNameSuffix`, see B6).
+
+## 18. Outcome feedback is stored on the fraud result, owner-only
+
+Partners report outcomes with `POST /feedback`. The outcome is written onto the existing fraud result with one conditional `UpdateItem` (no new table), so the decision and its outcome stay together for measurement. Only the client that created the result may report on it; unknown and foreign references both return 404, so the endpoint cannot reveal which references exist. Feedback never changes the stored decision, score or customer profile. Using outcomes to adjust learning or rules is a separate, later decision.
+
+*Added 2026-12-08 (owner approved, pilot step P5).*
+
+## 19. Authorizer decisions cover the whole API stage
+
+API Gateway caches an authorizer result per `Authorization` value and reuses it for every route. An Allow is therefore issued for `<api>/<stage>/*/*`, not just the requested method; otherwise a key cached on `POST /score` would be denied on `POST /feedback` for the cache lifetime.

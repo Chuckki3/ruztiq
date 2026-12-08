@@ -82,12 +82,30 @@ def _deny_policy(principal_id: str, method_arn: str) -> dict:
     }
 
 
+def _stage_wildcard_arn(method_arn: str) -> str:
+    """
+    Widen a method ARN to every route of the same API stage.
+
+    API Gateway caches the authorizer's decision per Authorization value
+    and reuses it for any route. An Allow scoped to one method
+    (POST /score) would then wrongly deny the same key on POST /feedback
+    for the cache lifetime.
+
+    arn:aws:execute-api:<region>:<account>:<api id>/<stage>/<verb>/<path>
+      -> arn:aws:execute-api:<region>:<account>:<api id>/<stage>/*/*
+    """
+    parts = method_arn.split("/", 2)
+    if len(parts) < 2 or not parts[0].startswith("arn:"):
+        return method_arn
+    return f"{parts[0]}/{parts[1]}/*/*"
+
+
 def _allow_policy(
     principal_id: str,
     method_arn: str,
     context: dict | None = None,
 ) -> dict:
-    """Return an API Gateway IAM Allow policy."""
+    """Return an API Gateway IAM Allow policy for every route of the stage."""
     policy = {
         "principalId": principal_id,
         "policyDocument": {
@@ -96,7 +114,7 @@ def _allow_policy(
                 {
                     "Action": "execute-api:Invoke",
                     "Effect": "Allow",
-                    "Resource": method_arn,
+                    "Resource": _stage_wildcard_arn(method_arn),
                 }
             ],
         },

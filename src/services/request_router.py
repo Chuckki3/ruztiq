@@ -26,6 +26,52 @@ class RequestRouter:
     def __init__(self):
         self.pipeline = PipelineService()
         self.validator = ValidationService()
+        self._feedback = None
+
+    @property
+    def feedback(self):
+        """Feedback service, created on first use (P5)."""
+        if self._feedback is None:
+            from src.services.feedback_service import FeedbackService
+
+            self._feedback = FeedbackService()
+        return self._feedback
+
+    @staticmethod
+    def _is_feedback_request(event):
+        """True for POST /feedback (API Gateway resource or path)."""
+        resource = str(event.get("resource") or "")
+        path = str(event.get("path") or "")
+        return resource == "/feedback" or path.rstrip("/").endswith("/feedback")
+
+    def _handle_feedback(self, event):
+        from src.services.feedback_service import (
+            FeedbackNotFoundError,
+            FeedbackValidationError,
+        )
+
+        def respond(status, payload):
+            return {"statusCode": status, "body": json.dumps(payload)}
+
+        body = event.get("body")
+        if isinstance(body, str):
+            try:
+                body = json.loads(body)
+            except json.JSONDecodeError:
+                return respond(400, {"error": "Invalid JSON body"})
+
+        try:
+            feedback = self.feedback.validate(body)
+            result = self.feedback.record(feedback, client_id=self._client_id(event))
+        except FeedbackValidationError as exc:
+            return respond(400, {"error": str(exc)})
+        except FeedbackNotFoundError:
+            return respond(
+                404,
+                {"error": "No scored transaction with this transaction_reference"},
+            )
+
+        return respond(200, result)
 
     @staticmethod
     def _client_id(event):
@@ -37,7 +83,8 @@ class RequestRouter:
 
     def handle(self, event, context=None):
         """
-        Route an API Gateway request to the scoring pipeline.
+        Route an API Gateway request: POST /feedback records an outcome;
+        every other request with a body is scored.
 
         Invocations without a request body are rejected with HTTP 400.
         """
@@ -48,6 +95,12 @@ class RequestRouter:
         # API Request metric
         #
         MetricsService.api_request()
+
+        #
+        # Outcome feedback (POST /feedback)
+        #
+        if self._is_feedback_request(event):
+            return self._handle_feedback(event)
 
         #
         # API Gateway request

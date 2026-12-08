@@ -60,6 +60,7 @@ Preserve and test:
 12. The handler never generates or scores synthetic transactions.
 13. client_id comes only from the authorizer context, never the request body, and a stored result is returned only to the client that created it.
 14. Only hashes of API key secrets are stored; plain keys are shown once at issue and never logged.
+15. Feedback is recorded only on the caller's own fraud results (404 otherwise) and never changes a stored decision, score or profile.
 
 ## Verification
 

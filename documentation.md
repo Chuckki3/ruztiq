@@ -252,7 +252,15 @@ For a new transaction, the fraud result, learned customer profile, and transacti
 
 An ambiguous transport failure means the client did not receive a definitive response. DynamoDB may have committed the transaction, but the transport exception alone does not establish whether it committed. The original caller may receive an error despite successful persistence. Retrying the same transaction reference uses the idempotency path and can recover the stored result if the original transaction committed. Recovery of the original response is not guaranteed by the transport failure itself. Metrics are published separately and are not part of the three-record transaction.
 
-## 11. Errors
+## 11. Outcome feedback
+
+`POST /feedback` records the real outcome of a transaction the calling client previously scored: `CONFIRMED_FRAUD`, `CHARGEBACK` or `LEGITIMATE` (case-insensitive), with optional `reported_at` (ISO 8601, defaults to now, at most 5 minutes in the future) and `note` (≤ 500 characters). Unknown fields are rejected.
+
+The outcome is stored on the transaction's fraud result as `feedback_outcome`, `feedback_reported_at`, `feedback_received_at`, `feedback_client_id`, `feedback_note` and a `feedback_updates` count. The update is a single conditional write: the result must exist and belong to the caller (results without `client_id` belong to `legacy`). Otherwise the response is `404`, identical for unknown and foreign references. A later report replaces the earlier one. Feedback never changes the stored decision or score.
+
+`scripts/accuracy_report.py` compares decisions with outcomes: catch rate (recall), precision and false-positive rate, for "flagged" (REVIEW or DECLINE) and "blocked" (DECLINE), per client and date range.
+
+## 12. Errors
 
 ### Invalid JSON
 
@@ -312,7 +320,7 @@ HTTP `409`:
 
 The main Lambda handler logs the exception, emits a Lambda failure metric, and re-raises it. The API response is therefore governed by API Gateway's integration and gateway-response configuration; a custom JSON `500` body is not implemented in the shown handler.
 
-## 12. Data stores, rate limits, and infrastructure
+## 13. Data stores, rate limits, and infrastructure
 
 The SAM template defines three on-demand DynamoDB tables:
 
@@ -333,7 +341,7 @@ These are API Gateway throttling settings, not a promise of unlimited sustained 
 
 The template provisions those DynamoDB tables with deletion protection, point-in-time recovery, and CloudFormation Retain policies. It also defines CloudWatch alarms for Lambda errors/throttles and API Gateway errors/latency. These are candidate-template declarations; they do not by themselves establish live deployment or alarm activity.
 
-## 13. Supported release invocation contract
+## 14. Supported release invocation contract
 
 - This release supports the declared API Gateway `POST /score` route.
 - Invocations without an API Gateway request body are rejected with HTTP `400` (`Unsupported invocation: expected an API Gateway request with a JSON body`). The former synthetic batch fallback and `main.py` runner were removed; the handler never generates or scores synthetic transactions.
@@ -341,7 +349,7 @@ The template provisions those DynamoDB tables with deletion protection, point-in
 - The request and response contracts here reflect the current source code reviewed for this documentation.
 - If validation behavior, model fields, decision thresholds, authentication settings, or deployment infrastructure change, update this file and `openapi.yaml` together.
 
-## 14. Production data protection and rollback
+## 15. Production data protection and rollback
 
 The production `Transactions`, `CustomerProfiles`, and `FraudResults` tables require both DynamoDB point-in-time recovery (PITR) and deletion protection. The SAM template declares these settings so they remain part of the reviewed infrastructure configuration. PITR supports recovery to a prior point in time; deletion protection guards against accidental table deletion. Neither setting replaces the need to review infrastructure changes carefully.
 

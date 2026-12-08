@@ -40,3 +40,20 @@ def test_transaction_reference_pattern_matches(request_properties):
 
 def test_request_fields_match(request_properties):
     assert set(request_properties) == set(ValidationService.ALLOWED_FIELDS)
+
+
+def test_feedback_contract_matches_the_service():
+    from src.services.feedback_service import FeedbackService
+
+    spec = yaml.safe_load(OPENAPI.read_text())
+    schema = spec["components"]["schemas"]["FeedbackRequest"]
+    assert set(schema["properties"]) == set(FeedbackService.ALLOWED_FIELDS)
+    assert set(schema["properties"]["outcome"]["enum"]) == set(FeedbackService.VALID_OUTCOMES)
+    assert schema["properties"]["note"]["maxLength"] == FeedbackService.MAX_NOTE_LENGTH
+    assert schema["properties"]["transaction_reference"]["pattern"] == (
+        f"^{ValidationService.TRANSACTION_REFERENCE_PATTERN.pattern}$"
+    )
+    security_schemes = set(spec["components"]["securitySchemes"])
+    for path in ("/score", "/feedback"):
+        for requirement in spec["paths"][path]["post"]["security"]:
+            assert set(requirement) <= security_schemes

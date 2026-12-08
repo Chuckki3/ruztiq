@@ -37,6 +37,8 @@ servers:
 tags:
   - name: Transactions
     description: Transaction fraud scoring
+  - name: Feedback
+    description: Report confirmed outcomes for scored transactions
 
 paths:
   /score:
@@ -210,6 +212,60 @@ paths:
             Other gateway or integration responses not explicitly described
             above. Response status codes and bodies depend on API Gateway
             configuration and the underlying failure.
+
+  /feedback:
+    post:
+      tags:
+        - Feedback
+      operationId: recordFeedback
+      summary: Report the real outcome of a scored transaction
+      description: |
+        Records what actually happened to a transaction this client
+        previously sent to /score: confirmed fraud, a chargeback, or
+        legitimate. Outcomes are used to measure RuztIQ's accuracy; they
+        never change the stored decision.
+
+        A later report for the same reference replaces the earlier one.
+        A reference that does not exist, or that belongs to another
+        client, returns 404.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackRequest'
+            example:
+              transaction_reference: HOSTCAP/2026/000123
+              outcome: CONFIRMED_FRAUD
+              reported_at: "2026-12-20T09:15:00+01:00"
+              note: Customer disputed the payment
+      responses:
+        '200':
+          description: Outcome recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackResponse'
+        '400':
+          description: Invalid request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          description: Authorization header missing.
+        '403':
+          description: API key rejected.
+        '404':
+          description: No scored transaction with this reference for this client.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                error: No scored transaction with this transaction_reference
 
 components:
   securitySchemes:
@@ -465,6 +521,43 @@ components:
           description: |
             Indicates whether the velocity engine detected a threshold violation.
           example: false
+
+    FeedbackRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - transaction_reference
+        - outcome
+      properties:
+        transaction_reference:
+          type: string
+          maxLength: 128
+          pattern: '^[A-Za-z0-9_.:/-]{1,128}$'
+          description: Reference of a transaction this client sent to /score.
+        outcome:
+          type: string
+          enum: [CONFIRMED_FRAUD, CHARGEBACK, LEGITIMATE]
+          description: What actually happened (case-insensitive).
+        reported_at:
+          type: string
+          format: date-time
+          description: When the outcome became known. Defaults to now; at most 5 minutes in the future.
+        note:
+          type: string
+          maxLength: 500
+
+    FeedbackResponse:
+      type: object
+      required: [transaction_reference, outcome, recorded]
+      properties:
+        transaction_reference:
+          type: string
+        outcome:
+          type: string
+          enum: [CONFIRMED_FRAUD, CHARGEBACK, LEGITIMATE]
+        recorded:
+          type: boolean
+          example: true
 
     ValidationError:
       type: object
