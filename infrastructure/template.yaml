@@ -366,6 +366,32 @@ Resources:
       OKActions:
         - !Ref AlarmTopic
 
+  # Throttled authorizer invocations surface to callers as HTTP 500, just
+  # like throttled scoring (load test 2026-12-08: 16 of 34 errors).
+  AuthorizerThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-Authorizer-Throttles"
+      AlarmDescription: >
+        Alerts when the API authorizer Lambda is throttled (for example the
+        account's concurrent-execution limit is reached). Callers receive
+        HTTP 500 while this happens.
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref RuztIQApiAuthorizerFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlarmTopic
+      OKActions:
+        - !Ref AlarmTopic
+
   FraudDetectionFunctionThrottlesAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:

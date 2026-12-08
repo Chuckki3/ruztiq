@@ -78,4 +78,6 @@ table configuration, and record the result below.
 
 | Date | Table | Items | Restore time | Result |
 |---|---|---|---|---|
-| | | | | |
+| 2026-12-08 | `FraudResults-staging` (latest restorable time) | 5 | 197 s | PASSED: copy identical to source (0 missing, 0 extra); scratch table deleted |
+
+Restore time grows with table size; a small staging table is a lower bound, not a production estimate. Re-run as data grows.
