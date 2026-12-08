@@ -1,0 +1,141 @@
+name: Deploy staging
+
+# Deploys main to the isolated staging stack (ruztiq-staging) with
+# short-lived AWS credentials from GitHub's OIDC provider. No AWS keys are
+# stored. Setup: docs/AUTOMATED_DEPLOYS.md.
+#
+# Every deploy: tests -> build -> change set -> safety check -> execute
+# -> health check. The safety check (scripts/check_changeset.py) blocks any
+# deletion or replacement of tables, functions, roles or the alarm email
+# subscription; a blocked change set is left for a human to review.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  id-token: write   # request the OIDC token
+  contents: read
+
+env:
+  AWS_REGION: eu-west-1
+  STACK_NAME: ruztiq-staging
+
+jobs:
+  deploy:
+    # Off until the AWS roles and GitHub secrets are set up: set the
+    # repository variable STAGING_DEPLOY_ENABLED to "true" to switch it on.
+    if: vars.STAGING_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    # Secrets live in this GitHub environment; the AWS role only trusts
+    # tokens issued for it (repo:Chuckki3/ruztiq:environment:staging).
+    environment: staging
+
+    steps:
+      - name: Check configuration
+        env:
+          DEPLOY_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          CFN_ROLE: ${{ secrets.AWS_CFN_EXECUTION_ROLE_ARN }}
+          SECRET_ARN: ${{ secrets.API_AUTH_SECRET_ARN }}
+          ALARM_EMAIL: ${{ secrets.ALARM_EMAIL }}
+        run: |
+          missing=""
+          for name in DEPLOY_ROLE CFN_ROLE SECRET_ARN ALARM_EMAIL; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing staging environment secrets:$missing (see docs/AUTOMATED_DEPLOYS.md)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run tests
+        env:
+          AWS_DEFAULT_REGION: eu-west-1
+          AWS_ACCESS_KEY_ID: dummy
+          AWS_SECRET_ACCESS_KEY: dummy
+          AWS_SESSION_TOKEN: dummy
+        run: |
+          pip install -r requirements-dev.txt
+          pytest -q
+
+      - uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - name: Assume the staging deploy role (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: ruztiq-staging-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Build
+        run: sam build --template-file infrastructure/template.yaml --build-dir .aws-sam/build
+
+      - name: Create change set (not executed)
+        id: changeset
+        env:
+          CFN_ROLE: ${{ secrets.AWS_CFN_EXECUTION_ROLE_ARN }}
+          SECRET_ARN: ${{ secrets.API_AUTH_SECRET_ARN }}
+          ALARM_EMAIL: ${{ secrets.ALARM_EMAIL }}
+        run: |
+          set -o pipefail
+          sam deploy \
+            --template-file .aws-sam/build/template.yaml \
+            --config-file "$GITHUB_WORKSPACE/infrastructure/samconfig.toml" \
+            --config-env staging \
+            --role-arn "$CFN_ROLE" \
+            --parameter-overrides \
+              "ApiAuthSecretArn=$SECRET_ARN" \
+              "ResourceNameSuffix=-staging" \
+              "AlarmEmail=$ALARM_EMAIL" \
+            --no-execute-changeset \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset 2>&1 | tee deploy.log
+          arn="$(grep -o 'arn:aws:cloudformation:[^ ]*:changeSet/[^ ]*' deploy.log | tail -1 || true)"
+          echo "arn=$arn" >> "$GITHUB_OUTPUT"
+          if [ -z "$arn" ]; then
+            echo "No infrastructure or code changes to deploy." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Safety check
+        if: steps.changeset.outputs.arn != ''
+        env:
+          ARN: ${{ steps.changeset.outputs.arn }}
+        run: |
+          aws cloudformation describe-change-set --change-set-name "$ARN" --output json > changeset.json
+          echo "### Staging change set" >> "$GITHUB_STEP_SUMMARY"
+          python scripts/check_changeset.py changeset.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Execute change set
+        if: steps.changeset.outputs.arn != ''
+        env:
+          ARN: ${{ steps.changeset.outputs.arn }}
+        run: |
+          aws cloudformation execute-change-set --change-set-name "$ARN"
+          aws cloudformation wait stack-update-complete --stack-name "$STACK_NAME"
+          echo "Deployed." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Health check
+        run: |
+          endpoint="$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiEndpoint'].OutputValue" --output text)"
+          echo "::add-mask::$endpoint"
+          # New API deployments take about a minute to reach every node.
+          sleep 60
+          status="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$endpoint" -H 'Content-Type: application/json' -d '{}')"
+          echo "Unauthenticated POST /score -> HTTP $status (expected 401)" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$status" = "401" ]
