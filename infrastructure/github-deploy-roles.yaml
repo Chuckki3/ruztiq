@@ -112,9 +112,14 @@ Resources:
                 Effect: Allow
                 Action: cloudformation:CreateChangeSet
                 Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31"
+              # Read-only: sam deploy checks its managed bucket stack before
+              # uploading (DescribeStacks, GetTemplate, DescribeStackResource).
               - Sid: SamManagedBucketLookup
                 Effect: Allow
-                Action: cloudformation:DescribeStacks
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:GetTemplate
+                  - cloudformation:DescribeStackResource
                 Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/aws-sam-cli-managed-default/*"
               - Sid: TemplateChecks
                 Effect: Allow

@@ -114,6 +114,17 @@ def test_execution_role_can_only_attach_the_basic_lambda_policy(resolved):
     )
 
 
+def test_deploy_role_can_read_the_sam_managed_bucket_stack(resolved):
+    # sam deploy refuses to upload without these (found on the first staging run).
+    (lookup,) = [s for s in statements(resolved, "DeployRole") if s.get("Sid") == "SamManagedBucketLookup"]
+    assert set(lookup["Action"]) == {
+        "cloudformation:DescribeStacks",
+        "cloudformation:GetTemplate",
+        "cloudformation:DescribeStackResource",
+    }
+    assert lookup["Resource"].endswith(":stack/aws-sam-cli-managed-default/*")
+
+
 def test_deploy_role_can_only_drive_the_staging_stack_and_pass_its_execution_role(resolved):
     stacks = [
         resource
