@@ -51,7 +51,7 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | P7 | Tested recovery procedure (restore from PITR into a scratch table) | ✅ First staging drill 2026-12-08: `FraudResults-staging` restored in 197 s, copy identical (5 items, 0 missing, 0 extra), scratch deleted. Repeat quarterly; see `docs/RECOVERY_RUNBOOK.md` |
 | P10 | Load test through the real API | ⛔ **Found: AWS account Lambda concurrency limit is 10** (shared by production and staging). Cold-start run at 10 req/s: 94.3% success, 34 × HTTP 500 = 18 + 16 Lambda throttles. Warm: 10 and 20 req/s 100%, p50 ≈ 356 ms, p99 ≤ 627 ms; 30 req/s throttled by API Gateway (429) as designed. Fix: quota increase to 1,000 (requested by owner), then re-run. Authorizer throttle alarm added |
 | P9 | Bounded log retention | ✅ Code: stack-owned log groups, `LogRetentionDays` (default 90). Old implicit groups need a one-off retention command (see `SECURITY_AND_DEPLOYMENT.md`). **Live in staging 2026-12-08** |
-| P11 | Automated staging deploys from `main` (GitHub OIDC, no stored AWS keys) | 🟡 Code: staging-only roles template (`NeverProduction` rule), workflow tests → build → change set → automatic safety check → execute → health check, `scripts/check_changeset.py` blocks removals and replacements. Roles stack created 2026-12-09. First run 2026-12-10: tests passed, AWS refused sign-in because GitHub's OIDC subject now includes permanent owner/repo IDs (found in CloudTrail; nothing changed in AWS). Trust updated to that exact subject. Second run: sign-in and build passed; SAM needed read access to its managed bucket stack (added). Third run: upload passed; execution role needed the SAM transform (added) |
+| P11 | Automated staging deploys from `main` (GitHub OIDC, no stored AWS keys) | ✅ **Live 2026-12-10.** Every merge to `main` runs tests → build → change set → automatic safety check → execute → health check on `ruztiq-staging` only; production stays manual. Setup found three things, each fixed and logged: GitHub's OIDC subject now carries permanent owner/repo IDs; SAM needs read access to its bucket stack; the execution role runs the SAM transform. See `docs/AUTOMATED_DEPLOYS.md` |
 | P8 | Tenant-scoped customer data, so several partners can share one environment. Until then, one environment per partner (DECISIONS §17) | ⏳ |
 
 ## Housekeeping
@@ -67,6 +67,7 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 
 | Date | Branch / commit | Check | Result |
 |---|---|---|---|
+| 2026-12-10 | `ruztiq-staging` @ `084eb8c` | First automated deploy (GitHub Actions, OIDC) | SUCCESS: tests passed; change set 1 Add (`AuthorizerThrottlesAlarm`), 4 Modify (2 functions, API, authorizer permission), all allowed by the safety check; health check 401 as expected. Production untouched |
 | 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | `pytest` | 322 passed (all persistence tests mocked the client) |
 | 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | Emulated-DynamoDB write | Failed: `TransactionCanceledException [TypeError x3]` |
 | 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | OpenAPI validation, `cfn-lint`, `bash -n deploy.sh` | Passed |
