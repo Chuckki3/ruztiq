@@ -35,7 +35,7 @@ Only one deploy runs at a time (`concurrency: deploy-staging`).
 | Property | How |
 |---|---|
 | No long-lived AWS keys | GitHub's OIDC token is exchanged for 1-hour credentials |
-| Only this repo's `staging` environment can assume the deploy role | Trust condition `sub = repo:Chuckki3/ruztiq:environment:staging` (exact match), `aud = sts.amazonaws.com` |
+| Only this repo's `staging` environment can assume the deploy role | Trust condition `sub = repo:Chuckki3@143392252/ruztiq@1316677999:environment:staging` (exact match; GitHub's subject includes the permanent owner and repo IDs, so a renamed or recreated repo cannot match), `aud = sts.amazonaws.com` |
 | Only `main` can deploy | GitHub environment `staging` has a deployment-branch rule: `main` only |
 | Deploy role cannot change resources directly | It can only drive change sets on `ruztiq-staging` and pass the execution role to CloudFormation |
 | Execution role is staging-scoped | DynamoDB `table/*-staging`, Lambda `function:ruztiq-staging-*`, IAM `role/ruztiq-staging-*`, logs `/ruztiq/ruztiq-staging/*`, SNS and alarms `ruztiq-staging-*`; may attach only `AWSLambdaBasicExecutionRole` |
