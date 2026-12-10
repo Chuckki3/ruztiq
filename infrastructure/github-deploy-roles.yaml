@@ -11,6 +11,17 @@ Parameters:
   GitHubRepo:
     Type: String
     Default: ruztiq
+  # GitHub's permanent numeric IDs. GitHub now puts them in the OIDC subject
+  # (repo:<owner>@<owner-id>/<repo>@<repo-id>:...), so a renamed or recreated
+  # repository with the same name cannot match. Public values, not secrets.
+  GitHubOwnerId:
+    Type: String
+    Default: "143392252"
+    AllowedPattern: "^[0-9]{1,20}$"
+  GitHubRepoId:
+    Type: String
+    Default: "1316677999"
+    AllowedPattern: "^[0-9]{1,20}$"
   EnvironmentName:
     Type: String
     Default: staging
@@ -76,7 +87,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOwner}/${GitHubRepo}:environment:${EnvironmentName}"
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepo}@${GitHubRepoId}:environment:${EnvironmentName}"
       Policies:
         - PolicyName: deploy-target-stack
           PolicyDocument:

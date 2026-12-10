@@ -51,7 +51,12 @@ def test_deploy_role_trusts_only_the_staging_environment_of_this_repo(resolved):
     conditions = statement["Condition"]["StringEquals"]
     assert conditions["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com"
     # Exact match: no wildcard that would admit branches, forks or PRs.
-    assert conditions["token.actions.githubusercontent.com:sub"] == "repo:Chuckki3/ruztiq:environment:staging"
+    # GitHub's subject carries the permanent owner and repository IDs, so a
+    # renamed or recreated repository with the same name cannot match.
+    assert (
+        conditions["token.actions.githubusercontent.com:sub"]
+        == "repo:Chuckki3@143392252/ruztiq@1316677999:environment:staging"
+    )
 
 
 def test_execution_role_is_only_for_cloudformation_in_this_account(resolved):
