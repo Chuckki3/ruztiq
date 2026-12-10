@@ -171,6 +171,11 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              # CloudFormation expands the SAM template with this role.
+              - Sid: SamTransform
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31"
               - Sid: Tables
                 Effect: Allow
                 Action: dynamodb:*
@@ -195,6 +200,7 @@ Resources:
                   - iam:DeleteRolePolicy
                   - iam:ListRolePolicies
                   - iam:ListAttachedRolePolicies
+                  - iam:ListRoleTags
                   - iam:PassRole
                 Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${TargetStackName}-*"
               - Sid: OnlyTheBasicLambdaManagedPolicy
@@ -231,9 +237,11 @@ Resources:
                   - logs:ListTagsForResource
                   - logs:ListTagsLogGroup
                 Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/ruztiq/${TargetStackName}/*"
-              - Sid: DescribeLogGroups
+              - Sid: ReadOnlyListings
                 Effect: Allow
-                Action: logs:DescribeLogGroups
+                Action:
+                  - logs:DescribeLogGroups
+                  - cloudwatch:DescribeAlarms
                 Resource: "*"
               - Sid: AlarmTopic
                 Effect: Allow
