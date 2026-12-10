@@ -90,13 +90,14 @@ def test_no_statement_grants_wildcard_actions_on_every_resource(resolved, role):
                 "cloudformation:ValidateTemplate",
                 "cloudformation:GetTemplateSummary",
                 "logs:DescribeLogGroups",
+                "cloudwatch:DescribeAlarms",
             }, statement
 
 
 def test_execution_role_resources_are_named_for_staging(resolved):
     for statement in statements(resolved, "CloudFormationExecutionRole"):
         for resource in as_list(statement["Resource"]):
-            if resource == "*":
+            if resource == "*" or resource.endswith(":aws:transform/Serverless-2016-10-31"):
                 continue
             assert (
                 "ruztiq-staging" in resource
@@ -123,6 +124,14 @@ def test_deploy_role_can_read_the_sam_managed_bucket_stack(resolved):
         "cloudformation:DescribeStackResource",
     }
     assert lookup["Resource"].endswith(":stack/aws-sam-cli-managed-default/*")
+
+
+def test_execution_role_can_expand_the_sam_transform(resolved):
+    # CloudFormation runs the SAM transform as the execution role (found on
+    # the third staging run).
+    (transform,) = [s for s in statements(resolved, "CloudFormationExecutionRole") if s.get("Sid") == "SamTransform"]
+    assert transform["Action"] == "cloudformation:CreateChangeSet"
+    assert transform["Resource"] == "arn:aws:cloudformation:eu-west-1:aws:transform/Serverless-2016-10-31"
 
 
 def test_deploy_role_can_only_drive_the_staging_stack_and_pass_its_execution_role(resolved):
