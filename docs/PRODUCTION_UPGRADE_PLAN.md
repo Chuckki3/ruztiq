@@ -1,7 +1,7 @@
 # Production upgrade plan (`sentineliq`)
 
-**Status:** plan written; read-only preflight pending. **Nothing in production
-has been changed.** Each step that writes to AWS needs the owner's explicit
+**Status:** steps 1–4 done 2026-12-11 (production upgraded, `UPDATE_COMPLETE`);
+step 5 verification via `scripts/smoke_test.py --env production`. Each step that writes to AWS needs the owner's explicit
 approval at the time, against the actual change set (AGENTS.md).
 
 Production runs the code deployed on 2026-09-24. Everything verified since
@@ -90,12 +90,12 @@ identical to the reviewed one. Then confirm the alarm email subscription.
 | Check | Expected |
 |---|---|
 | No token / wrong token | 401 / 403 |
-| A dedicated `prod-smoke` client key scores a synthetic customer (ID ≥ 990000000, reference `SMOKE-…`) | 200, stored with `client_id=prod-smoke`, excluded from partner reports |
+| A temporary `smoke-test` client key (`scripts/smoke_test.py`, revoked automatically) scores a synthetic customer (ID ≥ 990000000, reference `SMOKE-…`) | 200, stored with `client_id=smoke-test`, excluded from partner reports |
 | Same reference replayed | identical 200, nothing new written |
 | Feedback on that reference | 200; feedback on an unknown reference 404 |
 | Existing caller with the shared token | still 200 |
 | Alarms | all `OK`, subscription confirmed |
-| `prod-smoke` key | revoked afterwards |
+| Shared token replaying the smoke reference | 409 (legacy token still accepted; results stay private to their client) |
 
 Then 24 hours of watching alarms and errors before onboarding HostCap with
 its own key.

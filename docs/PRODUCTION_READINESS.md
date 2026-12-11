@@ -52,7 +52,7 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | P10 | Load test through the real API | ⛔ **Found: AWS account Lambda concurrency limit is 10** (shared by production and staging). Cold-start run at 10 req/s: 94.3% success, 34 × HTTP 500 = 18 + 16 Lambda throttles. Warm: 10 and 20 req/s 100%, p50 ≈ 356 ms, p99 ≤ 627 ms; 30 req/s throttled by API Gateway (429) as designed. Fix: quota increase to 1,000 (requested by owner), then re-run. Authorizer throttle alarm added |
 | P9 | Bounded log retention | ✅ Code: stack-owned log groups, `LogRetentionDays` (default 90). Old implicit groups need a one-off retention command (see `SECURITY_AND_DEPLOYMENT.md`). **Live in staging 2026-12-08** |
 | P11 | Automated staging deploys from `main` (GitHub OIDC, no stored AWS keys) | ✅ **Live 2026-12-10.** Every merge to `main` runs tests → build → change set → automatic safety check → execute → health check on `ruztiq-staging` only; production stays manual. Setup found three things, each fixed and logged: GitHub's OIDC subject now carries permanent owner/repo IDs; SAM needs read access to its bucket stack; the execution role runs the SAM transform. See `docs/AUTOMATED_DEPLOYS.md` |
-| P12 | Upgrade production (`sentineliq`) to the verified code | ⏳ Plan: `docs/PRODUCTION_UPGRADE_PLAN.md` (gates, change-set expectations, rollback). Read-only preflight script ready (`scripts/production_preflight.py`); blocked on the Lambda concurrency increase. Nothing in production changed |
+| P12 | Upgrade production (`sentineliq`) to the verified code | 🟡 **Upgraded 2026-12-11.** Preflight: all gates passed (stack stable, PITR on, deletion protection on, Lambda limit 1,000, no removals; 2 test records per table); pre-upgrade backups taken; rollback copy saved privately and its code artifact confirmed present. Change set reviewed before apply: 9 Add, 15 Modify (no replacement), 1 Delete (old API deployment). `UPDATE_COMPLETE`. End-to-end check with `scripts/smoke_test.py` pending |
 | P8 | Tenant-scoped customer data, so several partners can share one environment. Until then, one environment per partner (DECISIONS §17) | ⏳ |
 
 ## Housekeeping
@@ -68,6 +68,7 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 
 | Date | Branch / commit | Check | Result |
 |---|---|---|---|
+| 2026-12-11 | `sentineliq` (production) @ `0af1258` | Upgrade from the 2026-09-24 code | `UPDATE_COMPLETE`: 9 Add, 15 Modify (no replacement), 1 Delete (old API deployment), as reviewed. Tables and their data kept in place |
 | 2026-12-10 | `ruztiq-staging` @ `084eb8c` | First automated deploy (GitHub Actions, OIDC) | SUCCESS: tests passed; change set 1 Add (`AuthorizerThrottlesAlarm`), 4 Modify (2 functions, API, authorizer permission), all allowed by the safety check; health check 401 as expected. Production untouched |
 | 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | `pytest` | 322 passed (all persistence tests mocked the client) |
 | 2026-12-07 | `handoff/agent-ready` @ `2e6dc4d` | Emulated-DynamoDB write | Failed: `TransactionCanceledException [TypeError x3]` |
