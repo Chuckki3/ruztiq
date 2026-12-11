@@ -1,7 +1,7 @@
 # Production upgrade plan (`sentineliq`)
 
 **Status:** steps 1–4 done 2026-12-11 (production upgraded, `UPDATE_COMPLETE`);
-step 5 verification via `scripts/smoke_test.py --env production`. Each step that writes to AWS needs the owner's explicit
+step 5 verified the same day: `scripts/smoke_test.py --env production` 8/8. Each step that writes to AWS needs the owner's explicit
 approval at the time, against the actual change set (AGENTS.md).
 
 Production runs the code deployed on 2026-09-24. Everything verified since
