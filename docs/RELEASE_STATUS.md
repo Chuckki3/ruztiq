@@ -22,24 +22,9 @@ Previously reported results include:
 
 These are historical results. The receiving agent must inspect the current worktree and rerun relevant checks before relying on them.
 
-## Documentation changes
+## Legacy files (removed)
 
-The candidate README and documentation were promoted to README.md and documentation.md.
-
-The original upstream files were preserved as:
-
-- README.upstream.md
-- documentation.upstream.md
-
-Do not delete these backups.
-
-## Release manifests
-
-RELEASE_MANIFEST.json and RELEASE_MANIFEST_STAGE626.json are historical artifacts.
-
-A previous comparison reported 61 of 62 entries matching, with documentation.md accounting for the known discrepancy. Subsequent documentation promotion may have changed additional hashes.
-
-Do not regenerate, overwrite, or treat these manifests as current until their purpose and expected contents have been reviewed.
+The candidate README and documentation were promoted to `README.md` and `documentation.md` in December 2026. On 2026-12-18, with the owner's approval, the remaining legacy files were removed from `main`: the pre-promotion copies (`README.candidate.md`, `documentation.candidate.md`), the upstream backups (`README.upstream.md`, `documentation.upstream.md`) and the handoff release manifests (`RELEASE_MANIFEST.json`, `RELEASE_MANIFEST_STAGE626.json`). The manifests described the handoff snapshot, which `main` has long since superseded; releases are now traced by git commits and the deploy pipeline. Any of them can be recovered with `git show ad4465b:<file>`.
 
 ## Infrastructure safeguards
 
@@ -55,7 +40,7 @@ Status as of 2026-12-18; evidence for each is in `docs/PRODUCTION_READINESS.md`.
 2. ~~Run the full test suite and relevant focused tests.~~ Run by CI on every PR and merge.
 3. ~~Review atomic duplicate handling and ambiguous transaction outcomes.~~ Done (B1, B2, B8); the ambiguous-outcome risk is documented for callers in `docs/INTEGRATION_GUIDE.md`.
 4. ~~Review legacy unconditional profile writes and mixed-writer risks.~~ Resolved: the unconditional save path was removed (see `docs/PRODUCTION_READINESS.md`, B7).
-5. Reconcile release manifests deliberately.
+5. ~~Reconcile release manifests deliberately.~~ Superseded: the handoff manifests were removed 2026-12-18 (see Legacy files).
 6. ~~Validate API implementation, OpenAPI contract, and documentation alignment.~~ Kept in step by `tests/test_openapi_contract.py`.
 7. ~~Build and inspect SAM artifacts.~~ Built on every merge by the staging pipeline.
 8. ~~Review alarms, logs, metrics, and operational failure handling.~~ Done (P4, P9); production alarm emails restored 2026-12-18.

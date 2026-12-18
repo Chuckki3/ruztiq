@@ -66,7 +66,7 @@ The atomic persistence and concurrency/error-handling implementation was reviewe
 3. Alert delivery depends on a confirmed email subscription. Production's lapsed unconfirmed after the 2026-12-11 upgrade and was restored 2026-12-18; after any deploy that changes `AlarmEmail`, confirm the new subscription and run a `set-alarm-state` test.
 4. PITR had not accrued its full recovery window in the last recorded review, and a historical coverage gap existed.
 5. Backup existence is not proof of successful restoration. A PITR restore drill passed on staging 2026-12-08 (`docs/RECOVERY_RUNBOOK.md`); repeat quarterly.
-6. A prior manifest comparison found 61 of 62 entries matching, with documentation.md the known mismatch. Promotion changed that file again. Preserve historical manifests; do not silently regenerate them.
+6. ~~Handoff release manifests did not fully match the promoted files.~~ Superseded 2026-12-18: the manifests and legacy README/documentation copies were removed with the owner's approval (recoverable with `git show ad4465b:<file>`).
 7. Metrics are separate from atomic persistence and must not mask persistence outcomes.
 
 ## Production reference — not deployment authorization
