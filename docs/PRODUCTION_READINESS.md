@@ -8,7 +8,7 @@ so the history of this file is the history of the work.
 live transactions, and its decisions are compared with confirmed outcomes
 before any decision is enforced.
 
-**Last updated:** 2026-12-08, recovery drill passed; load test found the account concurrency limit
+**Last updated:** 2026-12-18, production alarm emails restored; dead code removed from the Lambda package
 
 ## Summary
 
@@ -18,10 +18,10 @@ before any decision is enforced.
 | Request validation | ✅ Done; limits published in `openapi.yaml` and kept in step by tests |
 | Atomic persistence | ✅ Fixed (PR #1). Previously failed on every write against real DynamoDB |
 | Concurrency safety | ✅ Conflicts rescore (B2); velocity counts bursts in any order (B8) |
-| Deployability (staging) | ✅ Staging stack `ruztiq-staging` live; end-to-end smoke test passed |
-| Client onboarding (auth, docs) | ✅ Per-client keys live in staging (P3); partner guide written (P6) |
-| Operations (alerts, recovery) | 🔧 Alarm emails (P4) and 90-day log retention (P9) live in staging; recovery drill open (P7) |
-| Shadow-mode pilot | Not started |
+| Deployability | ✅ Staging deploys automatically from `main` (P11); production `sentineliq` upgraded and verified 2026-12-11 (P12) |
+| Client onboarding (auth, docs) | ✅ Per-client keys live in staging and production (P3); partner guide written (P6) |
+| Operations (alerts, recovery) | ✅ Alarm emails (P4) and 90-day log retention (P9) live in staging and production; recovery drill passed (P7); load test passed (P10) |
+| Shadow-mode pilot | ⏳ Not started. Next: 24-hour production alarm watch, then a partner key |
 
 Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 
@@ -45,14 +45,14 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | P1 | Isolated staging stack with synthetic data | ✅ Deployed 2026-12-07 per `docs/STAGING_DEPLOYMENT_PLAN.md`: 17 resources, all `+ Add`, `CREATE_COMPLETE`; production stack and tables unchanged |
 | P2 | Authenticated end-to-end smoke test through API Gateway | ✅ 2026-12-07, 6/6: no token 401; wrong token 403; valid 200 APPROVE; replay 200 identical (idempotent); negative amount 400; reference with a space 400. Staging held exactly 1 result, 1 transaction, profile v1 |
 | P3 | Per-client API keys (replace the single shared token) | ✅ Code: `ApiClients` table (hashed secrets), authorizer identifies the client, results attributed, cross-client reference reuse → 409, `scripts/manage_api_clients.py`. Legacy token still accepted until `AllowLegacySharedToken=false`. Production diff: additions only. **Live in staging 2026-12-07** (change set: 1 Add, 5 Modify, no Remove or Replace); verified end to end, see the log |
-| P4 | Alarms wired to SNS/email | ✅ Code: SNS topic per stack, email subscription from `ALARM_EMAIL` (never committed), all 6 alarms notify on ALARM and OK, new authorizer-errors alarm. Production diff: additions only. **Live in staging 2026-12-08**: subscription confirmed; test ALARM and recovery OK emails both received |
+| P4 | Alarms wired to SNS/email | ✅ Code: SNS topic per stack, email subscription from `ALARM_EMAIL` (never committed), all 6 alarms notify on ALARM and OK, new authorizer-errors alarm. Production diff: additions only. **Live in staging 2026-12-08**: subscription confirmed; test ALARM and recovery OK emails both received | **Production:** live with the 2026-12-11 upgrade, but its email subscription was never confirmed and SNS removed it; found 2026-12-18, re-subscribed, confirmed and tested (ALARM and OK emails sent)
 | P5 | Feedback endpoint for confirmed fraud, to measure precision/recall | ✅ Code: `POST /feedback` (owner-only, 404 for unknown or foreign references, corrections replace), stored on the fraud result; `scripts/accuracy_report.py` (catch rate, precision, false-positive rate; flagged vs blocked; per client and date). Authorizer Allow widened to the stage so cached keys work on both routes. **Live in staging 2026-12-08**, verified end to end |
 | P6 | Partner integration guide (shadow mode, retries, error codes) | ✅ `docs/INTEGRATION_GUIDE.md` |
 | P7 | Tested recovery procedure (restore from PITR into a scratch table) | ✅ First staging drill 2026-12-08: `FraudResults-staging` restored in 197 s, copy identical (5 items, 0 missing, 0 extra), scratch deleted. Repeat quarterly; see `docs/RECOVERY_RUNBOOK.md` |
 | P10 | Load test through the real API | ✅ **Cold re-run 2026-12-11 after the Lambda limit was raised to 1,000:** 600/600 at 10 req/s (100%, previously 94.3% with 34 × HTTP 500). Latency p50 354 ms, p90 523 ms, p99 4.4 s, max 4.6 s: the slow tail is Lambda cold starts in the first seconds, inside the 5-second client timeout in `INTEGRATION_GUIDE.md`, and retries are safe (same reference). Warm: 10 and 20 req/s 100%, p99 ≤ 627 ms; 30 req/s throttled by API Gateway (429) as designed |
 | P9 | Bounded log retention | ✅ Code: stack-owned log groups, `LogRetentionDays` (default 90). Old implicit groups need a one-off retention command (see `SECURITY_AND_DEPLOYMENT.md`). **Live in staging 2026-12-08** |
 | P11 | Automated staging deploys from `main` (GitHub OIDC, no stored AWS keys) | ✅ **Live 2026-12-10.** Every merge to `main` runs tests → build → change set → automatic safety check → execute → health check on `ruztiq-staging` only; production stays manual. Setup found three things, each fixed and logged: GitHub's OIDC subject now carries permanent owner/repo IDs; SAM needs read access to its bucket stack; the execution role runs the SAM transform. See `docs/AUTOMATED_DEPLOYS.md` |
-| P12 | Upgrade production (`sentineliq`) to the verified code | ✅ **Upgraded and verified 2026-12-11.** Preflight: all gates passed (stack stable, PITR on, deletion protection on, Lambda limit 1,000, no removals; 2 test records per table); pre-upgrade backups taken; rollback copy saved privately and its code artifact confirmed present. Change set reviewed before apply: 9 Add, 15 Modify (no replacement), 1 Delete (old API deployment). `UPDATE_COMPLETE`. End to end: `scripts/smoke_test.py` 8/8 (401, 403, 200, identical replay, 400, feedback 200, unknown 404, shared token on another client's reference 409); temporary key revoked. Next: 24 h alarm watch, then partner keys |
+| P12 | Upgrade production (`sentineliq`) to the verified code | ✅ **Upgraded and verified 2026-12-11.** Preflight: all gates passed (stack stable, PITR on, deletion protection on, Lambda limit 1,000, no removals; 2 test records per table); pre-upgrade backups taken; rollback copy saved privately and its code artifact confirmed present. Change set reviewed before apply: 9 Add, 15 Modify (no replacement), 1 Delete (old API deployment). `UPDATE_COMPLETE`. End to end: `scripts/smoke_test.py` 8/8 (401, 403, 200, identical replay, 400, feedback 200, unknown 404, shared token on another client's reference 409); temporary key revoked. Re-run 2026-12-18: 8/8 again; it also found the production alarm topic had no email subscriber, fixed the same day (P4). Next: 24 h alarm watch from 2026-12-18 14:30 UTC, then partner keys |
 | P8 | Tenant-scoped customer data, so several partners can share one environment. Until then, one environment per partner (DECISIONS §17) | ⏳ |
 
 ## Housekeeping
@@ -68,6 +68,9 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 
 | Date | Branch / commit | Check | Result |
 |---|---|---|---|
+| 2026-12-18 | `docs/production-alarm-email-fix` | Removed code unreachable from both Lambda handlers (synthetic generators and their constants, `Customer` model, unused `BehaviorEngine`, old `FraudEngine` in `services/fraud_service.py`, empty `profile_builder.py`), the batch-mode `events/event.json` and the `Faker` pin; with the owner's approval, also the legacy `*.candidate.md` / `*.upstream.md` copies and the handoff `RELEASE_MANIFEST*.json` files (recoverable from `ad4465b`) | `pytest` 536 passed (545 before; the 9 removed tests covered only `BehaviorEngine`); `sam build` and `sam validate --lint` OK |
+| 2026-12-18 | `sentineliq` (production) | Alarm email re-subscribed (owner-approved plan); tested with `set-alarm-state` on `sentineliq-Authorizer-Errors` | The topic had 0 subscriptions although the stack records `AlarmEmailSubscription` as `CREATE_COMPLETE` (SNS removes subscriptions left unconfirmed for 3 days). `aws sns subscribe` with the stack's `AlarmEmail`; confirmed 14:24 UTC. Test ALARM 14:24:54 and OK 14:26:12 UTC, both SNS actions succeeded. **This subscription is outside CloudFormation:** if a deploy ever changes `AlarmEmail`, unsubscribe it to avoid duplicate emails |
+| 2026-12-18 | `sentineliq` (production) | `scripts/smoke_test.py --env production` (second run, owner-approved plan) | 8/8 passed (reference `SMOKE-20261218T135729-3743`); temporary key revoked; rejected requests wrote nothing. The 5 deliberate 4XX responses fired `sentineliq-ApiGateway-4XX` as expected (ALARM 13:58, OK 14:13 UTC), which exposed the missing subscriber above |
 | 2026-12-11 | `ruztiq-staging` | Cold load test, 10 req/s × 60 s, after the Lambda limit was raised to 1,000 | 600/600 HTTP 200; p50 354 ms, p90 523 ms, p99 4,417 ms (cold starts), max 4,559 ms; temporary key revoked |
 | 2026-12-11 | `sentineliq` (production) @ `423543a` | `scripts/smoke_test.py --env production` | 8/8 PASSED (reference `SMOKE-20261211T164538-7203`, synthetic customer); temporary `smoke-test` key revoked |
 | 2026-12-11 | `sentineliq` (production) @ `0af1258` | Upgrade from the 2026-09-24 code | `UPDATE_COMPLETE`: 9 Add, 15 Modify (no replacement), 1 Delete (old API deployment), as reviewed. Tables and their data kept in place |
@@ -95,5 +98,4 @@ Status key: ✅ done · 🔧 in progress · ⛔ open blocker · ⏳ not started
 | 2026-12-08 | `ruztiq-staging` @ `ec2dde0` | Deploy (2 Add, 4 Modify, no Remove or Replace; alarm subscription untouched) and log check | Test request 200; both log groups 90-day retention and receiving logs; no DELETE events; recovery OK email received. Production unchanged |
 | 2026-12-07 | `ruztiq-staging` @ `cb41844` | Per-client key test through API Gateway | Client key 200; replay identical 200; other client reusing the reference 409 (nothing written); legacy token 200 (attributed `legacy`); key revoked before use 403; forged key 403; stored result attributed to its client; test keys revoked. Production unchanged |
 
-`sam build` has not been run in this environment (SAM CLI not installed).
-Nothing in this tracker has been deployed to AWS.
+Each row names where its check ran. Production runs the Lambda code upgraded on 2026-12-11 (`0af1258`); later merges to `main` deploy to staging automatically and reach production only through a separately approved upgrade.

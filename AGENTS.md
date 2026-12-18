@@ -32,7 +32,7 @@ Wait for user approval before implementation.
 - Never discard or overwrite existing work.
 - Do not use reset, clean, stash, restore, or destructive checkout operations.
 - Do not stage, commit, push, merge, rebase, tag, or release without explicit approval.
-- Do not overwrite upstream documentation backups or historical manifests.
+- Do not reintroduce removed legacy files (`*.candidate.md`, `*.upstream.md`, `RELEASE_MANIFEST*.json`). They were removed on 2026-12-18 with the owner's approval and remain in git history.
 - Keep changes focused, reviewable, and reversible.
 
 ## Architecture constraints
