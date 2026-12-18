@@ -1,12 +1,16 @@
 # Production upgrade plan (`sentineliq`)
 
 **Status:** steps 1–4 done 2026-12-11 (production upgraded, `UPDATE_COMPLETE`);
-step 5 verified the same day: `scripts/smoke_test.py --env production` 8/8. Each step that writes to AWS needs the owner's explicit
+step 5 verified the same day: `scripts/smoke_test.py --env production` 8/8.
+A second run on 2026-12-18 found the production alarm topic had no email
+subscriber; it was re-subscribed and tested the same day. Next: 24-hour alarm
+watch, then partner keys. Each step that writes to AWS needs the owner's explicit
 approval at the time, against the actual change set (AGENTS.md).
 
-Production runs the code deployed on 2026-09-24. Everything verified since
-then (atomic writes, rescoring, per-client keys, feedback, alarms, log
-retention, recovery drill, automated deploys) runs only in staging.
+Before this upgrade, production ran the code deployed on 2026-09-24, and
+everything verified since then (atomic writes, rescoring, per-client keys,
+feedback, alarms, log retention, recovery drill, automated deploys) ran only
+in staging.
 
 ## Scope
 
@@ -23,7 +27,7 @@ retention, recovery drill, automated deploys) runs only in staging.
 
 | Gate | How it is checked |
 |---|---|
-| Lambda concurrency limit ≥ 100 (today 10, shared with staging; increase to 1,000 pending) | Preflight |
+| Lambda concurrency limit ≥ 100 (10 when planned, shared with staging; raised to 1,000 before the upgrade) | Preflight |
 | Point-in-time recovery enabled on all three production tables | Preflight |
 | Stack in a stable `*_COMPLETE` state | Preflight |
 | No production resource would be removed | Preflight (by logical ID), then the change set itself |

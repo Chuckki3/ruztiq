@@ -5,7 +5,6 @@ MODULES = [
     "src.models.api_transaction",
     "src.models.transaction",
     "src.models.fraud_result",
-    "src.generators.transactions_generator",
     "src.repositories.fraud_repository",
     "src.services.metrics_service",
     "src.services.validation_service",

@@ -76,7 +76,7 @@ src/
   fraud/           fraud scoring rules
   lambda_function/ API and authorizer entry points
   models/          transaction, profile and result models
-  profiles/        profile learning and profile construction
+  profiles/        customer profile learning
   repositories/    DynamoDB access and atomic persistence
   services/        validation, routing and pipeline orchestration
 tests/             unit and integration-boundary tests
@@ -103,10 +103,10 @@ The SAM template and deployment wrapper are under `infrastructure/`. A deploymen
 
 ## Implementation status
 
-- **Implemented in this release candidate:** API validation, additive fraud signals, decision policy, full-page retrieval within the configured history window, version-checked atomic persistence, duplicate recovery, and persistence observability.
-- **Test evidence:** the latest recorded candidate result is **322 passed**. This is a release-candidate test result — not a claim that this test count is present on public `main` or that production deployment has passed release approval.
-- **Production status:** this documentation does not establish that the candidate is deployed. Existing production infrastructure and the isolated candidate must be treated as separate baselines.
-- **Hardening still in progress:** data-integrity validation, operational monitoring, recovery and rollback testing, and isolated demonstration deployment.
+- **Implemented:** API validation, additive fraud signals, decision policy, full-page retrieval within the configured history window, version-checked atomic persistence, duplicate recovery, and persistence observability.
+- **Test evidence:** CI runs the full suite on every pull request and merge; the current count and every live check are logged in `docs/PRODUCTION_READINESS.md`. Tests use mocks and emulated DynamoDB and are not proof of live behaviour.
+- **Deployment status:** staging deploys automatically from `main`; production was upgraded and verified on 2026-12-11 and changes only through a separately approved upgrade. See `docs/PRODUCTION_READINESS.md`.
+- **Next:** a shadow-mode pilot with one partner; tenant-scoped customer data (P8) before partners share an environment.
 - **Out of scope:** batch/no-body invocation. The handler now rejects it with HTTP `400`; the former synthetic batch fallback was removed.
 
 ## Future integration direction

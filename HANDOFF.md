@@ -8,12 +8,11 @@ The goal is a functional, explainable, lightweight service—not a large infrast
 
 ## Workspace identity
 
-- Workspace: /private/tmp/ruztiq-handoff-20261206
-- Branch: handoff/agent-ready
-- Base commit: 771184f4368937bccd80424bd345ca3a432243c0
 - Origin: https://github.com/Chuckki3/ruztiq.git
+- Release branch: `main` (staging deploys from it automatically; production only by approved upgrade)
+- Current status: `docs/PRODUCTION_READINESS.md`
 
-This workspace contains uncommitted candidate changes layered over public main.
+The original handoff (workspace `/private/tmp/ruztiq-handoff-20261206`, branch `handoff/agent-ready`, base `771184f`) was promoted to `main` in December 2026 and is historical.
 
 ## Separate workspaces — do not modify
 
@@ -64,9 +63,9 @@ The atomic persistence and concurrency/error-handling implementation was reviewe
 
 1. A transport failure after DynamoDB commits can leave the caller uncertain. Retrying with the same transaction reference may recover the result, but the original response is not guaranteed.
 2. ~~The legacy CustomerProfileRepository.save() path performs an unconditional write.~~ Resolved 2026-12-07: the method and its callers were removed; profiles are written only by the atomic commit.
-3. Monitoring and alert delivery require operational verification.
+3. Alert delivery depends on a confirmed email subscription. Production's lapsed unconfirmed after the 2026-12-11 upgrade and was restored 2026-12-18; after any deploy that changes `AlarmEmail`, confirm the new subscription and run a `set-alarm-state` test.
 4. PITR had not accrued its full recovery window in the last recorded review, and a historical coverage gap existed.
-5. Backup existence is not proof of successful restoration.
+5. Backup existence is not proof of successful restoration. A PITR restore drill passed on staging 2026-12-08 (`docs/RECOVERY_RUNBOOK.md`); repeat quarterly.
 6. A prior manifest comparison found 61 of 62 entries matching, with documentation.md the known mismatch. Promotion changed that file again. Preserve historical manifests; do not silently regenerate them.
 7. Metrics are separate from atomic persistence and must not mask persistence outcomes.
 
@@ -94,13 +93,10 @@ Do not delete or overwrite recovery assets.
 ## Next steps
 
 1. Read all mandatory handoff documents.
-2. Inspect actual branch, commit, status, and diffs.
-3. Verify documentation promotion and upstream backups.
-4. Reconcile the historical manifest discrepancy without rewriting old manifests.
-5. Run the full test suite and static checks.
-6. Review SAM build, OpenAPI, and deployment script without deploying.
-7. Identify the highest-risk remaining release blocker.
-8. Propose an isolated synthetic-data demo plan. Do not create it without explicit approval.
+2. Fetch `origin` and inspect the actual branch, commit, status, and diffs against `origin/main`, not a local copy that may be behind.
+3. Run the full test suite and static checks.
+4. Read `docs/PRODUCTION_READINESS.md` for the current next step (as of 2026-12-18: the 24-hour production alarm watch, then a partner key for the shadow-mode pilot).
+5. Any AWS write follows the approval protocol in `AGENTS.md`.
 
 ## Stop conditions
 
